@@ -77,6 +77,69 @@ one.
 | ~~Illustrator's shortcuts (issue #3)~~ | **Done 2026-10-08.** A second keymap, Illustrator's, picked beside the theme and kept per viewer; the two differ only on `Ctrl+D` (duplicate / Transform Again), `Ctrl+0` and `Ctrl+1` (100% / fit / 100%), `Ctrl+Y` (redo / outlines) and `Ctrl+F` `Ctrl+B` (paste in front / behind). A single key that an input method or Zhuyin turns into something else is matched by its place on the keyboard, so tools change with Chinese input on. New tools: direct select (`A`: into groups, straight to points, never inserting one where a path was grabbed), eyedropper (`I`), hand (`H`); `M` and `L` for rectangle and ellipse. `D` and `Shift+X` paint the defaults and swap fill and stroke (`core::appearance`, one batch each). `Alt`-drag moves a copy as one undo step; Transform Again repeats the last move, copying again after an `Alt`-drag; outline view is a per-viewer flag on the render scene. Left out: `X` (Illustrator's fill/stroke focus — the panel shows both at once, so there is nothing to switch) and a page to edit shortcuts one by one. Owed: `Alt` pressed mid-drag does not start copying, nor does an `Alt`-drag with direct select; Transform Again repeats moves only, not scales or turns. |
 | ~~Snapping and smart guides~~ | **Done 2026-10-08.** `core::snap`: while a drag moves the selection or draws a shape, its left, centre or right — and top, middle or bottom — catch on other visible layers' and the artboard's within the pick distance, and a guide is drawn along each line caught. The lines are gathered when the drag starts; each move only scans them, allocating nothing (`pnpm bench`: dragging one of 500 shapes 0.12 ms, within this box's variance of before). Holding Ctrl (⌘) skips it for that drag, Ctrl+U (Illustrator's Smart Guides key) or the view menu turns it off. An axis Shift locks stays locked. Owed: scale handles do not snap yet. |
 
+## Next — candidates, not yet scheduled
+
+What graphicgene still lacks next to the editors people compare it with,
+gathered on 2026-10-20 for Roger to pick the next milestone from. Each says
+what it needs and what it builds on; none is started.
+
+**Left over from v0.5** — the small gaps named in its rows above:
+
+| Item | What it needs |
+|---|---|
+| Gradient handles on the canvas | Drag a gradient's ends (and a radial's radius) on the shape itself. The gradient already lives in the shape's own unit box, so a handle maps through the same transform the selection handles use. |
+| Scale handles snap | The snap lines gathered at drag start, tested against the edge being dragged rather than the whole box. |
+| `Alt` mid-drag, and with direct select | Start the copy when `Alt` goes down during a move, as Illustrator does; the same `Alt`-drag copy for direct select. |
+| Transform Again for scale and rotate | Remember the last scale or turn about its origin, not only the last move. |
+
+**Shapes and drawing**
+
+| Item | What it needs |
+|---|---|
+| Rounded corners | A corner radius on rectangles — one for all four, or each — kept as a parameter, not baked into the path, so it stays editable; SVG writes `rx` when all four agree. Needs the vector node to remember it was a rectangle. |
+| Polygon, star and line tools | More `ShapeKind`s: sides for a polygon, points and inner radius for a star, a straight line with `Shift` at 45°. Same drag-to-draw gesture as rectangle and ellipse. |
+| Pencil | Freehand drawing smoothed into a few curves (fit cubic beziers to the points), giving an ordinary editable path. |
+
+**Files and other programs**
+
+| Item | What it needs |
+|---|---|
+| Open and paste SVG | Read SVG into layers — paths, shapes, groups, fills, strokes, gradients, text as outlines — so artwork from other programs can be edited. `usvg` does the parsing and normalising; measure its gzipped wasm before taking it, as was done for text shaping. |
+| Place images | PNG and JPEG as image layers: moved, scaled, clipped like any layer, kept in the project file, drawn and exported. A placed picture, not pixel painting — that stays with raster layers under Later. |
+| PDF export | Vector PDF of the artboard, for print. |
+| Export the selection | SVG and PNG of the selected layers alone, cropped to them. |
+
+**Layout aids**
+
+| Item | What it needs |
+|---|---|
+| Artboard size, and several artboards | Set the artboard's size (presets and free); later more than one per document, each exported on its own. The document already stores its artboard size; nothing sets it yet. |
+| Rulers and guides | Rulers along the canvas edges; drag a guide out of one; layers snap to guides through `core::snap`. |
+| Grid | A grid shown under the artwork, with snapping to it as a switch. |
+
+**Appearance**
+
+| Item | What it needs |
+|---|---|
+| Clipping masks | A group whose first shape clips the rest — tiny-skia clips by path, SVG writes `<clipPath>`. |
+| Shadows and blur | Drop shadow and layer blur as effects on a layer, drawn into the damage rect they widen. |
+| Blend modes | Multiply, screen, overlay … per layer. Done properly with the linear compositing that raster layers need (below). |
+
+**Text**
+
+| Item | What it needs |
+|---|---|
+| Mixed styles in one text | Size, colour and weight per run of characters, not per text layer. |
+| Text on a path | Glyphs laid along a curve, for badges and logos. |
+| Your own fonts | Load a font file from disk, kept with the project; today only the two bundled families. |
+
+**Releases and settings**
+
+| Item | What it needs |
+|---|---|
+| Desktop releases published at once | Like reelgene: a tag publishes the installers instead of drafting them, a tag with a `-` as a pre-release. Today v0.4.1 – v0.5.0 sit as drafts nobody else can see. |
+| A shortcut settings page | Rebind keys one by one — left out of issue #3, where the Illustrator preset covered the request. |
+
 ## Later
 
 | Direction | What it needs |
