@@ -32,11 +32,14 @@ use crate::doc::{Changes, Document};
 use crate::error::Result;
 use crate::fonts::Fonts;
 use crate::geom::{Affine, BezPath, Point, Rect, Size, Vec2};
-use crate::gesture::{self, Frame, Gesture, Modifiers, ShapeKind, TransformKind};
+use crate::gesture::{
+    self, Frame, Gesture, GradientEnd, Modifiers, Repeat, ShapeKind, TransformKind,
+};
 use crate::hit;
 use crate::layers::{self, Arrange, Drop};
 use crate::layout;
 use crate::node::{Node, NodeId, NodeKind, Stroke};
+use crate::paint::Paint;
 use crate::path_edit::{DeleteOutcome, EditView, PathEdit, PressOutcome};
 use crate::pen::PenSession;
 use crate::project::Project;
@@ -149,6 +152,18 @@ pub struct Overlay {
     pub pen: Option<PenView>,
     pub path: Option<EditView>,
     pub text: Option<TextView>,
+    /// The one selected shape's gradient, to drag its ends on the canvas.
+    pub gradient: Option<GradientHandles>,
+}
+
+/// Where a gradient's ends are on the page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GradientHandles {
+    /// A linear gradient's first colour; a radial one's centre.
+    pub start: Point,
+    /// A linear gradient's last colour; a point on a radial one's circle.
+    pub end: Point,
+    pub radial: bool,
 }
 
 #[derive(Debug, Default)]
@@ -194,8 +209,8 @@ pub struct Session {
     snap_held_off: bool,
     /// An Alt-drag's copies, made at the press and moved by the gesture.
     duplicating: Option<DuplicateDrag>,
-    /// The last move dragged, for Transform Again.
-    last_move: Option<LastMove>,
+    /// The last transform dragged, for Transform Again.
+    last_transform: Option<LastTransform>,
 }
 
 /// Copies an Alt-drag made at the press. They are in the document but not
@@ -212,10 +227,10 @@ struct DuplicateDrag {
     originals: Vec<NodeId>,
 }
 
-/// A move to repeat: how far, and whether it copied first.
+/// A transform to repeat, and whether it copied first (an Alt-drag).
 #[derive(Debug, Clone, Copy)]
-struct LastMove {
-    offset: Vec2,
+struct LastTransform {
+    repeat: Repeat,
     duplicate: bool,
 }
 
@@ -349,7 +364,7 @@ impl Session {
         self.text_edit = None;
         self.hover = None;
         self.duplicating = None;
-        self.last_move = None;
+        self.last_transform = None;
         self.document = project.document;
         self.journal.clear();
         self.selection.clear();
@@ -604,8 +619,36 @@ impl Session {
         Ok(())
     }
 
+    /// Start dragging one end of the selected shape's gradient. False
+    /// unless exactly one unlocked shape with a gradient fill is selected.
+    pub fn begin_gradient(&mut self, end: GradientEnd, point: Point) -> Result<bool> {
+        self.cancel_gesture()?;
+        self.cancel_property()?;
+        let [id] = *self.selection.ids() else {
+            return Ok(false);
+        };
+        if self.selection_locked()? {
+            return Ok(false);
+        }
+        self.gesture = Gesture::gradient(&self.document, id, end, point)?;
+        Ok(self.gesture.is_some())
+    }
+
     /// Follow the pointer. A no-op when no gesture is active.
+    ///
+    /// Alt going down during a move turns it into moving copies, and going
+    /// up turns it back, as in Illustrator: what is held at the release
+    /// decides.
     pub fn update_gesture(&mut self, point: Point, modifiers: Modifiers) -> Result<()> {
+        if let Some(gesture) = &self.gesture
+            && gesture.is_move()
+            && modifiers.alt != self.duplicating.is_some()
+        {
+            let start = gesture.start();
+            self.cancel_gesture()?;
+            self.end_path_edit()?;
+            self.begin_move(start, modifiers.alt)?;
+        }
         if let Some(gesture) = self.gesture.as_mut() {
             gesture.update(
                 &mut self.document,
@@ -623,15 +666,15 @@ impl Session {
         let Some(gesture) = self.gesture.take() else {
             return Ok(None);
         };
-        let moved = gesture.translation();
+        let repeat = gesture.repeatable();
         if let Some(duplicate) = self.duplicating.take() {
             self.end_duplicate_drag(gesture, duplicate)?;
             return Ok(None);
         }
         let created = gesture.commit(&mut self.document, &mut self.journal, &mut self.selection)?;
-        if let Some(offset) = moved {
-            self.last_move = Some(LastMove {
-                offset,
+        if let Some(repeat) = repeat {
+            self.last_transform = Some(LastTransform {
+                repeat,
                 duplicate: false,
             });
         }
@@ -712,26 +755,31 @@ impl Session {
         self.journal
             .execute(&mut self.document, Command::Batch(commands))?;
         self.selection.set(duplicate.copies);
-        self.last_move = Some(LastMove {
-            offset,
+        self.last_transform = Some(LastTransform {
+            repeat: Repeat::Move(offset),
             duplicate: true,
         });
         Ok(())
     }
 
-    /// Illustrator's Transform Again: move the selection as far as the last
-    /// drag moved it, copying it first if that drag did — so an Alt-drag
-    /// and then this, again and again, steps out a row of copies. One undo
-    /// step; false with no move to repeat or nothing to move.
+    /// Illustrator's Transform Again: repeat the last transform dragged on
+    /// whatever is selected now — a move as far, a turn by as much about
+    /// the selection's centre, a scale by as much about the same place on
+    /// its frame — copying first if that drag did, so an Alt-drag and then
+    /// this, again and again, steps out a row of copies. One undo step;
+    /// false with nothing to repeat or nothing to move.
     pub fn repeat_move(&mut self) -> Result<bool> {
         self.end_interaction()?;
-        let Some(last) = self.last_move else {
+        let Some(last) = self.last_transform else {
             return Ok(false);
         };
         if self.selection.is_empty() || self.selection_locked()? {
             return Ok(false);
         }
-        let delta = Affine::translate(last.offset);
+        let Some(frame) = Frame::of(&self.document, self.selection.ids())? else {
+            return Ok(false);
+        };
+        let delta = last.repeat.delta(&frame);
         if !last.duplicate {
             let command =
                 gesture::world_delta_command(&self.document, self.selection.ids(), delta)?;
@@ -1305,7 +1353,32 @@ impl Session {
             pen: None,
             path: None,
             text: None,
+            gradient: self.gradient_handles()?,
         })
+    }
+
+    /// The one selected shape's gradient ends, unless it is locked.
+    fn gradient_handles(&self) -> Result<Option<GradientHandles>> {
+        let [id] = *self.selection.ids() else {
+            return Ok(None);
+        };
+        if self.selection_locked()? || !self.document.is_attached(id) {
+            return Ok(None);
+        }
+        let NodeKind::Vector(vector) = &self.document.get(id)?.kind else {
+            return Ok(None);
+        };
+        let Some(Paint::Gradient(gradient)) = &vector.fill else {
+            return Ok(None);
+        };
+        let Some(to_page) = gesture::unit_to_page(&self.document, id)? else {
+            return Ok(None);
+        };
+        Ok(Some(GradientHandles {
+            start: to_page * gradient.start,
+            end: to_page * gradient.end,
+            radial: gradient.kind == crate::paint::GradientKind::Radial,
+        }))
     }
 
     /// Whether moving and drawing snap to other layers and the artboard.

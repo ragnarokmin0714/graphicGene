@@ -25,7 +25,7 @@ use graphicgene_core::align::{Align, Distribute};
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::command::Command;
 use graphicgene_core::geom::{Affine, BezPath, Ellipse, Point, Rect, Shape, Size, Vec2};
-use graphicgene_core::gesture::{Modifiers, ShapeKind, TransformKind};
+use graphicgene_core::gesture::{GradientEnd, Modifiers, ShapeKind, TransformKind};
 use graphicgene_core::layers::{Arrange, Drop};
 use graphicgene_core::node::{LineCap, LineJoin, Node, NodeId, Stroke};
 use graphicgene_core::paint::{GradientKind, Paint};
@@ -847,7 +847,8 @@ impl Editor {
     }
 
     /// A press. `grab` is what the page's handle hit-test found: "scale"
-    /// with the handle's unit coordinates (u, v), "rotate", or "". `srgb`
+    /// with the handle's unit coordinates (u, v), "rotate", "gradient-start"
+    /// or "gradient-end", or "". `srgb`
     /// colours whatever the press starts drawing.
     #[wasm_bindgen(js_name = pointerDown)]
     #[allow(clippy::too_many_arguments)]
@@ -868,6 +869,8 @@ impl Editor {
         let grab = match grab {
             "scale" => Some(Grab::Scale { u, v }),
             "rotate" => Some(Grab::Rotate),
+            "gradient-start" => Some(Grab::Gradient(GradientEnd::Start)),
+            "gradient-end" => Some(Grab::Gradient(GradientEnd::End)),
             _ => None,
         };
         let pointer = self.pointer(x, y, shift, alt, ctrl, hit, pick);
@@ -1250,6 +1253,13 @@ fn overlay_json(overlay: &Overlay, to_screen: Affine, artboard: Size) -> Value {
             "height": artboard.height,
         },
     });
+    if let Some(g) = &overlay.gradient {
+        value["gradient"] = json!({
+            "start": point(g.start),
+            "end": point(g.end),
+            "radial": g.radial,
+        });
+    }
     if let Some(pen) = &overlay.pen {
         value["pen"] = json!({
             "anchors": pen.anchors.iter().copied().map(point).collect::<Vec<_>>(),

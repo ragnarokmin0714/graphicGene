@@ -176,7 +176,9 @@ export type Overlay = {
   marquee: readonly [number, number, number, number] | null;
   /** Something selected is locked: its frame shows, but it has no handles. */
   locked: boolean;
-  gesture: "move" | "scale" | "rotate" | "create" | "marquee" | null;
+  gesture: "move" | "scale" | "rotate" | "create" | "marquee" | "gradient" | null;
+  /** The one selected shape's gradient ends, in screen pixels, to drag on the canvas. */
+  gradient?: { start: Point; end: Point; radial: boolean };
   pen?: PenOverlay;
   path?: PathOverlay;
   text?: TextOverlay;

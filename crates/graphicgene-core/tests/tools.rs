@@ -420,3 +420,130 @@ fn a_press_with_the_hand_tool_is_the_shells_alone() {
     let b = session.document().world_bounds(id).unwrap();
     assert_eq!((b.x0, b.y0), (0.0, 0.0), "nothing moved");
 }
+
+mod gradient_handles {
+    use graphicgene_core::color::LinearRgba;
+    use graphicgene_core::geom::{Point, Rect, Shape};
+    use graphicgene_core::gesture::{GradientEnd, Modifiers};
+    use graphicgene_core::node::{Node, NodeKind};
+    use graphicgene_core::paint::{Gradient, GradientKind, Paint};
+    use graphicgene_core::session::{Grab, Pointer, Session};
+
+    fn at(x: f64, y: f64, shift: bool) -> Pointer {
+        Pointer {
+            point: Point::new(x, y),
+            modifiers: Modifiers {
+                shift,
+                ..Modifiers::default()
+            },
+            hit_tolerance: 4.0,
+            pick_tolerance: 6.0,
+        }
+    }
+
+    fn gradient(session: &Session, id: graphicgene_core::node::NodeId) -> Gradient {
+        match &session.document().get(id).unwrap().kind {
+            NodeKind::Vector(v) => match &v.fill {
+                Some(Paint::Gradient(g)) => g.clone(),
+                other => panic!("not a gradient: {other:?}"),
+            },
+            _ => panic!("not a shape"),
+        }
+    }
+
+    /// A 200 × 100 rectangle at (0, 0), filled left to right.
+    fn shaded() -> (Session, graphicgene_core::node::NodeId) {
+        let mut session = Session::new();
+        session.set_snapping(false);
+        let mut node = Node::vector("r", Rect::new(0.0, 0.0, 200.0, 100.0).to_path(0.1), None);
+        if let NodeKind::Vector(v) = &mut node.kind {
+            v.fill = Some(Paint::Gradient(Gradient::fading(
+                GradientKind::Linear,
+                LinearRgba::BLACK,
+            )));
+        }
+        let id = session.insert(node).unwrap();
+        session.select_layer(id, false).unwrap();
+        (session, id)
+    }
+
+    #[test]
+    fn the_ends_show_on_the_page_and_drag_as_one_undo_step() {
+        let (mut session, id) = shaded();
+        let handles = session.overlay().unwrap().gradient.expect("handles");
+        assert_eq!(
+            (handles.start, handles.end),
+            (Point::new(0.0, 50.0), Point::new(200.0, 50.0))
+        );
+
+        let grab = Some(Grab::Gradient(GradientEnd::End));
+        session
+            .pointer_down(at(200.0, 50.0, false), grab, LinearRgba::BLACK)
+            .unwrap();
+        session.pointer_move(at(100.0, 100.0, false)).unwrap();
+        session.pointer_up().unwrap();
+        // In the box's own unit square: half across, at the bottom.
+        assert_eq!(gradient(&session, id).end, Point::new(0.5, 1.0));
+        assert_eq!(
+            session.overlay().unwrap().gradient.unwrap().end,
+            Point::new(100.0, 100.0)
+        );
+
+        session.undo().unwrap();
+        assert_eq!(
+            gradient(&session, id).end,
+            Point::new(1.0, 0.5),
+            "one step back"
+        );
+    }
+
+    #[test]
+    fn shift_keeps_the_gradient_to_steps_of_45_degrees_and_escape_puts_it_back() {
+        let (mut session, id) = shaded();
+        let grab = Some(Grab::Gradient(GradientEnd::End));
+        session
+            .pointer_down(at(200.0, 50.0, false), grab, LinearRgba::BLACK)
+            .unwrap();
+        // Nearly level from the start at (0, 50): level.
+        session.pointer_move(at(150.0, 62.0, true)).unwrap();
+        let end = gradient(&session, id).end;
+        assert!((end.y - 0.5).abs() < 1e-9, "level: {end:?}");
+        session.escape().unwrap();
+        assert_eq!(
+            gradient(&session, id).end,
+            Point::new(1.0, 0.5),
+            "Escape puts it back"
+        );
+    }
+}
+
+#[test]
+fn gradient_ends_follow_a_shape_moved_and_scaled() {
+    use graphicgene_core::color::LinearRgba;
+    use graphicgene_core::geom::{Affine, Rect, Shape};
+    use graphicgene_core::node::{Node, NodeKind};
+    use graphicgene_core::paint::{Gradient, GradientKind, Paint};
+    use graphicgene_core::session::Session;
+    let mut session = Session::new();
+    let mut node = Node::vector(
+        "r",
+        Rect::new(100.0, 100.0, 300.0, 200.0).to_path(0.1),
+        None,
+    );
+    if let NodeKind::Vector(v) = &mut node.kind {
+        v.fill = Some(Paint::Gradient(Gradient::fading(
+            GradientKind::Radial,
+            LinearRgba::BLACK,
+        )));
+    }
+    node.common.transform = Affine::translate((50.0, 20.0)) * Affine::scale_non_uniform(0.5, 0.6);
+    let id = session.insert(node).unwrap();
+    session.select_layer(id, false).unwrap();
+    let o = session.overlay().unwrap();
+    let frame = o.frame.unwrap();
+    let ends = o.gradient.unwrap();
+    // A radial gradient's centre is the frame's; its edge point is the
+    // middle of the frame's right edge.
+    assert_eq!(ends.start, frame.point_at(0.5, 0.5));
+    assert_eq!(ends.end, frame.point_at(1.0, 0.5));
+}

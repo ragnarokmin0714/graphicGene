@@ -40,8 +40,9 @@ them.
 | Eyedropper | Click a layer: the selection takes its fill and stroke |
 | `D`, `Shift X` | Paint the selection white with a black stroke (text black); swap fill and stroke colours |
 | Double-click a path | Edit its points: drag points and handles, click a segment to add a point, double-click a point for corner/curve; `Esc`, `Enter` or a click away from the path to finish |
-| Handles on a selection | Scale (`Shift` keeps proportions, `Alt` from the centre); just outside a corner rotates (`Shift` snaps to 15°) |
-| `Alt`+drag | Move a copy, leaving the original |
+| Handles on a selection | Scale (`Shift` keeps proportions, `Alt` from the centre; the dragged edge snaps); just outside a corner rotates (`Shift` snaps to 15°) |
+| Gradient ends | With one shape filled with a gradient selected, drag its two dots to move where the gradient starts and ends (`Shift`: steps of 45°) |
+| `Alt`+drag | Move a copy, leaving the original — with Select or Direct select; `Alt` may go down or up during the drag, what is held at the release decides |
 | Arrow keys | Nudge 1px, 10px with `Shift` |
 | Properties panel | The buttons at the top align the selection — several layers with each other, one with the artboard — or space three or more out evenly. Type a value and press `Enter`; `↑` `↓` step it (`Shift` for 10); drag a field's label sideways to scrub; `Esc` puts back what was being typed or scrubbed |
 | Colour swatch | Opens a picker: drag in the square or along the hue and opacity strips, or pick a preset |

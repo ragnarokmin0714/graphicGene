@@ -16,7 +16,7 @@ import type {
   Tool,
 } from "@/editor";
 import { FALLBACK } from "@/fonts";
-import { HANDLE_SIZE, handleAt, handlesOf } from "@/handles";
+import { GRADIENT_HANDLE_RADIUS, HANDLE_SIZE, gradientHandleAt, handleAt, handlesOf } from "@/handles";
 
 type Props = {
   editor: React.RefObject<EditorHandle | null>;
@@ -246,8 +246,7 @@ export function Stage({ editor, revision, run, tool, nextFill }: Props) {
     if (tool === "direct") return "default";
     if (tool !== "select") return "crosshair";
     if (mode === "path") return "default";
-    const target = overlay?.frame && !overlay.locked ? handleAt(overlay.frame, p) : null;
-    return target?.cursor ?? "default";
+    return handleTarget(overlay, p)?.cursor ?? "default";
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -266,10 +265,7 @@ export function Stage({ editor, revision, run, tool, nextFill }: Props) {
       return;
     }
     dragging.current = "core";
-    const target =
-      tool === "select" && mode === null && overlay?.frame && !overlay.locked
-        ? handleAt(overlay.frame, p)
-        : null;
+    const target = tool === "select" && mode === null ? handleTarget(overlay, p) : null;
     run((ed) => ed.pointerDown(p, keys, target, nextFill()));
     if (target) setCursor(target.cursor);
   };
@@ -420,6 +416,12 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
  * straight from the core's overlay, so they are inline attributes and
  * styles, never Tailwind classes; the classes here only pick colours.
  */
+/** The handle under `p`: a gradient end first, then the frame's. */
+function handleTarget(overlay: Overlay | null, p: Point) {
+  if (!overlay || overlay.locked) return null;
+  return gradientHandleAt(overlay.gradient, p) ?? (overlay.frame ? handleAt(overlay.frame, p) : null);
+}
+
 function OverlayLayer({ overlay }: { overlay: Overlay }) {
   const { frame, outlines, hover, marquee } = overlay;
   return (
@@ -476,6 +478,7 @@ function OverlayLayer({ overlay }: { overlay: Overlay }) {
         {overlay.guides.map(([x0, y0, x1, y1], i) => (
           <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} strokeWidth={1} className="stroke-rose-500" />
         ))}
+        {overlay.gradient && <GradientHandles gradient={overlay.gradient} />}
         {overlay.pen && <PenLayer pen={overlay.pen} />}
         {overlay.path && <PathLayer path={overlay.path} />}
       </svg>
@@ -506,6 +509,30 @@ function ArtboardChrome({ artboard }: { artboard: Overlay["artboard"] }) {
         </span>
       </div>
     </>
+  );
+}
+
+/** A gradient's ends joined by a line: the start filled, the end hollow. */
+function GradientHandles({ gradient }: { gradient: NonNullable<Overlay["gradient"]> }) {
+  const { start, end } = gradient;
+  return (
+    <g data-testid="gradient-handles">
+      <line x1={start[0]} y1={start[1]} x2={end[0]} y2={end[1]} strokeWidth={1} className="stroke-primary" />
+      <circle
+        cx={start[0]}
+        cy={start[1]}
+        r={GRADIENT_HANDLE_RADIUS}
+        strokeWidth={1.5}
+        className="fill-primary stroke-white"
+      />
+      <circle
+        cx={end[0]}
+        cy={end[1]}
+        r={GRADIENT_HANDLE_RADIUS}
+        strokeWidth={1.5}
+        className="fill-white stroke-primary"
+      />
+    </g>
   );
 }
 

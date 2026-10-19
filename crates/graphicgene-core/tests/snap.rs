@@ -184,3 +184,33 @@ fn ctrl_held_at_the_press_keeps_a_new_shapes_corner_where_pressed() {
     let b = bounds(&session, id);
     assert_eq!((b.x0, b.y0), (397.0, 302.0));
 }
+
+#[test]
+fn a_scale_handle_catches_on_another_layers_edge() {
+    use graphicgene_core::session::Grab;
+    let (mut session, _, moving) = two_squares();
+    session.select_layer(moving, false).unwrap();
+    // The left edge's handle, pulled to x = 143: caught on x = 140.
+    let grab = Some(Grab::Scale { u: 0.0, v: 0.5 });
+    session.pointer_down(at(300.0, 310.0), grab, RED).unwrap();
+    session.pointer_move(at(143.0, 312.0)).unwrap();
+    let b = bounds(&session, moving);
+    assert_eq!((b.x0, b.x1), (140.0, 320.0), "the right edge stays");
+    assert_eq!(
+        (b.y0, b.y1),
+        (300.0, 320.0),
+        "an edge handle does not touch the height"
+    );
+    let [Some(guide), None] = session.overlay().unwrap().guides else {
+        panic!("one vertical guide");
+    };
+    assert_eq!(guide.from.x, 140.0);
+
+    // Ctrl lets go of it.
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    session.pointer_move(with(143.0, 312.0, ctrl)).unwrap();
+    assert_eq!(bounds(&session, moving).x0, 143.0);
+}

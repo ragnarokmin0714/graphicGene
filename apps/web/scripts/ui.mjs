@@ -753,6 +753,26 @@ try {
   check(!button("Remove stop 1") && !!field("Stop 2 hex"), "back to two stops, which stay");
   await press(button("Radial gradient"));
   check(fillType() === "Radial gradient" && !field("Gradient angle"), "radial keeps the stops, and has no angle");
+  const gradientEnds = () =>
+    [...surface().querySelectorAll('[data-testid="gradient-handles"] circle')].map((c) => [
+      Number(c.getAttribute("cx")),
+      Number(c.getAttribute("cy")),
+    ]);
+  check(gradientEnds().length === 2, "a gradient's ends show on the canvas");
+  const [, endBefore] = gradientEnds();
+  // The ends are where they are drawn, in screen pixels.
+  const to = [endBefore[0] - 30, endBefore[1] + 20];
+  await pointerAt("pointerdown", ...endBefore, {});
+  await pointerAt("pointermove", ...to, {});
+  await pointerAt("pointerup", ...to, {});
+  const [, endAfter] = gradientEnds();
+  check(
+    Math.abs(endAfter[0] - to[0]) < 0.5 && Math.abs(endAfter[1] - to[1]) < 0.5,
+    `dragging an end moves it (${endBefore} -> ${endAfter})`,
+  );
+  check(fillType() === "Radial gradient", "and keeps the fill a gradient");
+  await key("z", { ctrlKey: true });
+  check(gradientEnds()[1].join() === endBefore.join(), "one undo puts the end back");
   await checkScreen("with a radial gradient");
   await press(button("Solid fill"));
   check(fillType() === "Solid fill" && value("Fill hex") === "00FF00", "solid again keeps the first colour");

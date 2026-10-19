@@ -369,3 +369,97 @@ fn transform_again_repeats_the_last_move_and_its_copying() {
     assert_eq!(session.document().world_bounds(a).unwrap().y0, 100.0);
     assert_eq!(top(&session).len(), 3, "no copy");
 }
+
+#[test]
+fn alt_pressed_mid_drag_moves_a_copy_and_let_go_moves_the_original_again() {
+    let mut session = Session::new();
+    session.set_snapping(false);
+    let a = rect(&mut session, "a", 100.0);
+    session
+        .pointer_down(pointer(105.0, 5.0, false), None, LinearRgba::BLACK)
+        .unwrap();
+    session.pointer_move(pointer(115.0, 5.0, false)).unwrap();
+    assert_eq!(x0(&session, a), 110.0, "a plain move so far");
+
+    session.pointer_move(pointer(135.0, 5.0, true)).unwrap();
+    assert_eq!(top(&session), ["a", "a"], "Alt down: a copy");
+    let copy = session.selection().ids()[0];
+    assert_eq!((x0(&session, a), x0(&session, copy)), (100.0, 130.0));
+
+    session.pointer_move(pointer(145.0, 5.0, false)).unwrap();
+    assert_eq!(top(&session), ["a"], "Alt up: the copy goes again");
+    assert_eq!(x0(&session, a), 140.0, "and the original follows");
+
+    session.pointer_move(pointer(125.0, 5.0, true)).unwrap();
+    session.pointer_up().unwrap();
+    assert_eq!(
+        top(&session),
+        ["a", "a"],
+        "what is held at the release decides"
+    );
+    assert_eq!(x0(&session, a), 100.0);
+    session.undo().unwrap();
+    assert_eq!(top(&session), ["a"], "one undo step");
+}
+
+#[test]
+fn an_alt_drag_with_direct_select_moves_a_copy_too() {
+    let mut session = Session::new();
+    session.set_snapping(false);
+    let a = rect(&mut session, "a", 100.0);
+    session
+        .set_tool(graphicgene_core::session::Tool::Direct)
+        .unwrap();
+    // Inside the shape, away from its points: the whole shape.
+    alt_drag(&mut session, (105.0, 5.0), (135.0, 5.0));
+    assert_eq!(top(&session), ["a", "a"]);
+    let copy = session.selection().ids()[0];
+    assert_ne!(copy, a);
+    assert_eq!((x0(&session, a), x0(&session, copy)), (100.0, 130.0));
+}
+
+#[test]
+fn transform_again_repeats_a_scale_and_a_turn_too() {
+    use graphicgene_core::session::Grab;
+    let mut session = Session::new();
+    session.set_snapping(false);
+    let a = rect(&mut session, "a", 100.0);
+    select(&mut session, &[a]);
+    // Drag the bottom-right handle: 10 × 10 to 20 × 20, the top-left fixed.
+    let grab = Some(Grab::Scale { u: 1.0, v: 1.0 });
+    session
+        .pointer_down(pointer(110.0, 10.0, false), grab, LinearRgba::BLACK)
+        .unwrap();
+    session.pointer_move(pointer(120.0, 20.0, false)).unwrap();
+    session.pointer_up().unwrap();
+    assert!(session.repeat_move().unwrap());
+    let b = session.document().world_bounds(a).unwrap();
+    assert_eq!(
+        (b.x0, b.y0, b.width(), b.height()),
+        (100.0, 0.0, 40.0, 40.0),
+        "doubled again"
+    );
+
+    // A quarter turn about the centre, repeated: half a turn in all.
+    let c = b.center();
+    session
+        .pointer_down(
+            pointer(b.x1 + 5.0, c.y, false),
+            Some(Grab::Rotate),
+            LinearRgba::BLACK,
+        )
+        .unwrap();
+    session
+        .pointer_move(pointer(c.x, b.y1 + 5.0, false))
+        .unwrap();
+    session.pointer_up().unwrap();
+    assert!(session.repeat_move().unwrap());
+    let [m00, m01, ..] = world(&session, a);
+    // The 10 × 10 path, scaled 4 times and turned half way round.
+    assert!(
+        (m00 + 4.0).abs() < 1e-9 && m01.abs() < 1e-9,
+        "half a turn: {m00} {m01}"
+    );
+    let after = session.document().world_bounds(a).unwrap();
+    assert!((after.center() - c).hypot() < 1e-9, "about its own centre");
+}

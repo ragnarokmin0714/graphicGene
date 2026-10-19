@@ -87,10 +87,10 @@ what it needs and what it builds on; none is started.
 
 | Item | What it needs |
 |---|---|
-| Gradient handles on the canvas | Drag a gradient's ends (and a radial's radius) on the shape itself. The gradient already lives in the shape's own unit box, so a handle maps through the same transform the selection handles use. |
-| Scale handles snap | The snap lines gathered at drag start, tested against the edge being dragged rather than the whole box. |
-| `Alt` mid-drag, and with direct select | Start the copy when `Alt` goes down during a move, as Illustrator does; the same `Alt`-drag copy for direct select. |
-| Transform Again for scale and rotate | Remember the last scale or turn about its origin, not only the last move. |
+| ~~Gradient handles on the canvas~~ | **Done 2026-10-20.** The overlay reports the one selected shape's gradient ends on the page (`GradientHandles`), mapped from the shape's unit box by `gesture::unit_to_page`; the page draws them and hit-tests them before the frame's handles. Dragging one is a gesture like the others — previewed in place, one `SetFill` on release, Escape puts it back; `Shift` keeps it to 45° steps on the page. |
+| ~~Scale handles snap~~ | **Done 2026-10-20.** On a frame square to the page, the dragged handle follows the pointer exactly, so the pointer snaps through the same `Snapper` a move uses, on the axes the handle scales. Not with `Shift` (one axis would pull the other) or on a turned frame. |
+| ~~`Alt` mid-drag, and with direct select~~ | **Done 2026-10-20.** `Alt` going down during a move swaps to moving copies, going up swaps back (`Session::update_gesture`); what is held at the release decides. Direct select's whole-shape drag copies with `Alt` too. |
+| ~~Transform Again for scale and rotate~~ | **Done 2026-10-20.** The last transform is a `gesture::Repeat`: a move's offset, a turn's angle (repeated about the selection's centre), a scale's factors and its fixed point in the frame's unit square. |
 
 **Shapes and drawing**
 

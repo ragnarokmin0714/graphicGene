@@ -27,7 +27,25 @@ export type Handle = { u: number; v: number; at: Point };
 
 export type HandleTarget =
   | { kind: "scale"; u: number; v: number; cursor: string }
-  | { kind: "rotate"; cursor: string };
+  | { kind: "rotate"; cursor: string }
+  | { kind: "gradient-start" | "gradient-end"; cursor: string };
+
+/** A gradient end's drawn radius, in px. */
+export const GRADIENT_HANDLE_RADIUS = 5;
+
+/**
+ * Which gradient end, if either, a press at `p` grabs. Checked before the
+ * frame's handles: a gradient end often sits right on an edge's midpoint.
+ */
+export function gradientHandleAt(
+  gradient: { start: Point; end: Point } | undefined,
+  p: Point,
+): HandleTarget | null {
+  if (!gradient) return null;
+  if (distance(gradient.end, p) <= PICK_RADIUS) return { kind: "gradient-end", cursor: "move" };
+  if (distance(gradient.start, p) <= PICK_RADIUS) return { kind: "gradient-start", cursor: "move" };
+  return null;
+}
 
 /** The frame point at unit coordinates (u, v). Frames are parallelograms. */
 export function pointAt(frame: Frame, u: number, v: number): Point {

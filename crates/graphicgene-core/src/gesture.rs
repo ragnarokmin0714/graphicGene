@@ -17,7 +17,8 @@ use crate::geom::{
     Affine, BezPath, Ellipse, Point, Rect, Shape, Vec2, empty_bounds, is_empty_bounds, union,
 };
 use crate::hit;
-use crate::node::{Node, NodeId};
+use crate::node::{Node, NodeId, NodeKind};
+use crate::paint::Paint;
 use crate::selection::Selection;
 use crate::snap::{Guide, Snapper};
 
@@ -80,7 +81,7 @@ impl Frame {
 
     /// Frame-space point at unit coordinates: (0, 0) is the top-left corner,
     /// (1, 1) the bottom-right, (0.5, 0.5) the centre.
-    fn local_at(&self, u: f64, v: f64) -> Point {
+    pub fn local_at(&self, u: f64, v: f64) -> Point {
         Point::new(
             self.rect.x0 + u * self.rect.width(),
             self.rect.y0 + v * self.rect.height(),
@@ -140,6 +141,49 @@ pub enum TransformKind {
     Rotate,
 }
 
+/// Which end of a gradient a drag moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GradientEnd {
+    /// A linear gradient's first colour; a radial one's centre.
+    Start,
+    /// A linear gradient's last colour; a point on a radial one's circle.
+    End,
+}
+
+/// A transform finished by a drag, as Transform Again repeats it on whatever
+/// is selected then: a move by the same distance, a turn by the same angle
+/// about the selection's own centre, a scale by the same factors about the
+/// same place on its frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Repeat {
+    Move(Vec2),
+    /// Radians, clockwise on screen.
+    Rotate(f64),
+    Scale {
+        sx: f64,
+        sy: f64,
+        /// The fixed point, in unit coordinates of the frame.
+        anchor: (f64, f64),
+    },
+}
+
+impl Repeat {
+    /// The document-space change that repeats this on `frame`.
+    pub fn delta(self, frame: &Frame) -> Affine {
+        match self {
+            Repeat::Move(offset) => Affine::translate(offset),
+            Repeat::Rotate(angle) => Affine::rotate_about(angle, frame.point_at(0.5, 0.5)),
+            Repeat::Scale { sx, sy, anchor } => {
+                let at = frame.local_at(anchor.0, anchor.1).to_vec2();
+                let scale = Affine::translate(at)
+                    * Affine::scale_non_uniform(sx, sy)
+                    * Affine::translate(-at);
+                frame.transform * scale * frame.transform.inverse()
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeKind {
     Rect,
@@ -171,9 +215,23 @@ enum Kind {
         originals: Vec<Original>,
         /// The document-space change the current pointer position implies.
         delta: Affine,
-        /// For a move with snapping on: what to snap to, and the selection's
-        /// box on the page at the press.
-        snap: Option<(Snapper, Rect)>,
+        /// With snapping on: what to snap to.
+        snap: Option<Snapper>,
+        /// The selection's box on the page at the press, which a move snaps.
+        bounds: Rect,
+        /// A scale's fixed point at the last update, in unit coordinates of
+        /// the frame: what Transform Again scales about.
+        anchor: (f64, f64),
+    },
+    /// Dragging one end of a shape's gradient.
+    Gradient {
+        id: NodeId,
+        end: GradientEnd,
+        /// The fill at the press, put back on cancel.
+        original: Paint,
+        /// From the unit square of the shape's box to the page, and back.
+        from_unit: Affine,
+        to_unit: Affine,
     },
     Create {
         shape: ShapeKind,
@@ -222,16 +280,20 @@ impl Gesture {
         let Some(frame) = Frame::of(doc, ids)? else {
             return Ok(None);
         };
-        let snap = if snapping && kind == TransformKind::Move {
-            let mut bounds = None;
-            for &id in ids {
-                let b = doc.world_bounds(id)?;
-                bounds = Some(bounds.map_or(b, |a: Rect| a.union(b)));
-            }
-            match bounds {
-                Some(bounds) => Some((Snapper::new(doc, ids)?, bounds)),
-                None => None,
-            }
+        let mut bounds: Option<Rect> = None;
+        for &id in ids {
+            let b = doc.world_bounds(id)?;
+            bounds = Some(bounds.map_or(b, |a| a.union(b)));
+        }
+        // Moves snap; so do scale handles on a frame square to the page,
+        // whose edges run along the lines there are to catch.
+        let snaps = match kind {
+            TransformKind::Move => true,
+            TransformKind::Scale { .. } => is_square_to_page(&frame),
+            TransformKind::Rotate => false,
+        };
+        let snap = if snapping && snaps {
+            Some(Snapper::new(doc, ids)?)
         } else {
             None
         };
@@ -250,6 +312,8 @@ impl Gesture {
                 originals,
                 delta: Affine::IDENTITY,
                 snap,
+                bounds: bounds.unwrap_or(frame.rect),
+                anchor: (0.5, 0.5),
             },
             start,
             current: start,
@@ -298,6 +362,39 @@ impl Gesture {
         })
     }
 
+    /// Start dragging one end of the gradient filling `id`. `None` unless it
+    /// is a shape with a gradient fill and a box with some width and height.
+    pub fn gradient(
+        doc: &Document,
+        id: NodeId,
+        end: GradientEnd,
+        start: Point,
+    ) -> Result<Option<Gesture>> {
+        let node = doc.get(id)?;
+        let NodeKind::Vector(vector) = &node.kind else {
+            return Ok(None);
+        };
+        let Some(original @ Paint::Gradient(_)) = vector.fill.clone() else {
+            return Ok(None);
+        };
+        let Some(from_unit) = unit_to_page(doc, id)? else {
+            return Ok(None);
+        };
+        Ok(Some(Gesture {
+            kind: Kind::Gradient {
+                id,
+                end,
+                original,
+                from_unit,
+                to_unit: from_unit.inverse(),
+            },
+            start,
+            current: start,
+            base: vec![id],
+            guides: [None; 2],
+        }))
+    }
+
     /// Start a marquee. With `additive`, what it sweeps is added to the
     /// current selection rather than replacing it.
     pub fn marquee(selection: &Selection, start: Point, additive: bool) -> Gesture {
@@ -330,9 +427,39 @@ impl Gesture {
                 originals,
                 delta,
                 snap,
+                bounds,
+                anchor,
             } => {
+                let mut point = point;
+                if let TransformKind::Scale { u, v } = *kind {
+                    *anchor = if modifiers.alt {
+                        (0.5, 0.5)
+                    } else {
+                        (1.0 - u, 1.0 - v)
+                    };
+                    // The dragged handle follows the pointer exactly, so
+                    // snapping the pointer snaps the edge. Not while Shift
+                    // keeps proportions: one axis would pull the other off.
+                    if let Some(snapper) = snap
+                        && !modifiers.ctrl
+                        && !modifiers.shift
+                    {
+                        let mut snapped = snapper.snap_point(point, tolerance);
+                        if is_mid(u) {
+                            snapped.offset.x = 0.0;
+                            snapped.guides[0] = None;
+                        }
+                        if is_mid(v) {
+                            snapped.offset.y = 0.0;
+                            snapped.guides[1] = None;
+                        }
+                        point += snapped.offset;
+                        self.guides = snapped.guides;
+                    }
+                }
                 *delta = transform_delta(*kind, frame, self.start, point, modifiers);
-                if let Some((snapper, bounds)) = snap
+                if *kind == TransformKind::Move
+                    && let Some(snapper) = snap
                     && !modifiers.ctrl
                 {
                     let d = delta.translation();
@@ -350,6 +477,39 @@ impl Gesture {
                 }
                 for original in originals.iter() {
                     doc.get_mut(original.id)?.common.transform = moved(original, *delta);
+                }
+            }
+            Kind::Gradient {
+                id,
+                end,
+                from_unit,
+                to_unit,
+                ..
+            } => {
+                let mut point = point;
+                if modifiers.shift {
+                    // Shift turns the gradient in steps of 45° on the page,
+                    // about the end that stays put.
+                    if let Some(gradient) = gradient_of(doc, *id)? {
+                        let fixed = match end {
+                            GradientEnd::Start => gradient.end,
+                            GradientEnd::End => gradient.start,
+                        };
+                        let fixed = *from_unit * fixed;
+                        let d = point - fixed;
+                        let step = std::f64::consts::FRAC_PI_4;
+                        let angle = (d.atan2() / step).round() * step;
+                        point = fixed + Vec2::from_angle(angle) * d.hypot();
+                    }
+                }
+                let at = *to_unit * point;
+                if let NodeKind::Vector(vector) = &mut doc.get_mut(*id)?.kind
+                    && let Some(Paint::Gradient(gradient)) = &mut vector.fill
+                {
+                    match end {
+                        GradientEnd::Start => gradient.start = at,
+                        GradientEnd::End => gradient.end = at,
+                    }
                 }
             }
             Kind::Create { shape, id, snapper } => {
@@ -418,6 +578,16 @@ impl Gesture {
                 selection.set([id]);
                 Ok(Some(id))
             }
+            Kind::Gradient { id, original, .. } => {
+                let NodeKind::Vector(vector) = &mut doc.get_mut(id)?.kind else {
+                    return Ok(None);
+                };
+                let fill = vector.fill.replace(original.clone());
+                if fill != Some(original) {
+                    journal.execute(doc, Command::SetFill { id, fill })?;
+                }
+                Ok(None)
+            }
             Kind::Marquee { .. } => Ok(None),
         }
     }
@@ -434,6 +604,11 @@ impl Gesture {
             Kind::Create { id, .. } => {
                 // Left detached in the arena; save purges unreachable nodes.
                 doc.detach(id)?;
+            }
+            Kind::Gradient { id, original, .. } => {
+                if let NodeKind::Vector(vector) = &mut doc.get_mut(id)?.kind {
+                    vector.fill = Some(original);
+                }
             }
             Kind::Marquee { .. } => {}
         }
@@ -452,6 +627,57 @@ impl Gesture {
             } if *delta != Affine::IDENTITY => Some(delta.translation()),
             _ => None,
         }
+    }
+
+    /// Where the press was.
+    pub fn start(&self) -> Point {
+        self.start
+    }
+
+    /// A move of the selection (perhaps of copies Alt made of it).
+    pub fn is_move(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Transform {
+                kind: TransformKind::Move,
+                ..
+            }
+        )
+    }
+
+    /// What Transform Again would repeat of this drag; `None` for anything
+    /// but a transform that changed something.
+    pub fn repeatable(&self) -> Option<Repeat> {
+        let Kind::Transform {
+            kind,
+            frame,
+            delta,
+            anchor,
+            ..
+        } = &self.kind
+        else {
+            return None;
+        };
+        if *delta == Affine::IDENTITY {
+            return None;
+        }
+        Some(match kind {
+            TransformKind::Move => Repeat::Move(delta.translation()),
+            TransformKind::Rotate => {
+                let [a, b, ..] = delta.as_coeffs();
+                Repeat::Rotate(b.atan2(a))
+            }
+            TransformKind::Scale { .. } => {
+                // The factors in the frame's own terms.
+                let [sx, _, _, sy, ..] =
+                    (frame.transform.inverse() * *delta * frame.transform).as_coeffs();
+                Repeat::Scale {
+                    sx,
+                    sy,
+                    anchor: *anchor,
+                }
+            }
+        })
     }
 
     /// Where the selection frame is right now, for drawing handles during a
@@ -487,8 +713,38 @@ impl Gesture {
             },
             Kind::Create { .. } => "create",
             Kind::Marquee { .. } => "marquee",
+            Kind::Gradient { .. } => "gradient",
         }
     }
+}
+
+/// The map from the unit square of `id`'s box — where a gradient lives — to
+/// the page. `None` for a box with no width or height.
+pub fn unit_to_page(doc: &Document, id: NodeId) -> Result<Option<Affine>> {
+    let Some(b) = doc.get(id)?.local_bounds() else {
+        return Ok(None);
+    };
+    if b.width() < 1e-9 || b.height() < 1e-9 {
+        return Ok(None);
+    }
+    let unit = Affine::translate((b.x0, b.y0)) * Affine::scale_non_uniform(b.width(), b.height());
+    Ok(Some(doc.world_transform(id)? * unit))
+}
+
+fn gradient_of(doc: &Document, id: NodeId) -> Result<Option<crate::paint::Gradient>> {
+    Ok(match &doc.get(id)?.kind {
+        NodeKind::Vector(vector) => match &vector.fill {
+            Some(Paint::Gradient(gradient)) => Some(gradient.clone()),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The frame's edges run along the page's axes: not turned or skewed.
+fn is_square_to_page(frame: &Frame) -> bool {
+    let [_, b, c, ..] = frame.transform.as_coeffs();
+    b.abs() < 1e-9 && c.abs() < 1e-9
 }
 
 /// A command that applies the document-space `delta` to each node in `ids` —

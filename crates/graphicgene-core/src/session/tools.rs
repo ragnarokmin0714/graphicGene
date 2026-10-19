@@ -11,7 +11,7 @@
 use crate::color::LinearRgba;
 use crate::error::Result;
 use crate::geom::Point;
-use crate::gesture::{Modifiers, ShapeKind, TransformKind};
+use crate::gesture::{GradientEnd, Modifiers, ShapeKind, TransformKind};
 use crate::hit;
 use crate::node::{NodeId, NodeKind, Stroke};
 use crate::path_edit::{PathEdit, PressOutcome};
@@ -46,6 +46,8 @@ pub enum Grab {
     Scale { u: f64, v: f64 },
     /// Just outside a corner.
     Rotate,
+    /// One end of the selected shape's gradient.
+    Gradient(GradientEnd),
 }
 
 /// Where the pointer is, with the keys held and how near counts as on
@@ -140,6 +142,9 @@ impl Session {
                         }
                         Some(Grab::Rotate) => {
                             self.begin_transform(TransformKind::Rotate, point)?;
+                        }
+                        Some(Grab::Gradient(end)) => {
+                            self.begin_gradient(end, point)?;
                         }
                         None => match self.select_at(point, modifiers.shift, at.hit_tolerance)? {
                             SelectOutcome::Drag => {
@@ -317,10 +322,10 @@ impl Session {
                     self.path_press(point, at.pick_tolerance, false)?;
                     return Ok(Route::Path);
                 }
-                self.begin_transform(TransformKind::Move, point)?;
+                self.direct_move(point, modifiers.alt)?;
             }
             Some(_) => {
-                self.begin_transform(TransformKind::Move, point)?;
+                self.direct_move(point, modifiers.alt)?;
             }
             None => {
                 self.end_path_edit()?;
@@ -328,6 +333,16 @@ impl Session {
             }
         }
         Ok(Route::Gesture)
+    }
+
+    /// A direct-select drag of a whole shape: an Alt-drag moves a copy, as
+    /// with the select tool, and stops editing the original's points.
+    fn direct_move(&mut self, point: crate::geom::Point, copy: bool) -> Result<()> {
+        if copy {
+            self.end_path_edit()?;
+        }
+        self.begin_move(point, copy)?;
+        Ok(())
     }
 
     /// The select tool, or the direct selection tool.
