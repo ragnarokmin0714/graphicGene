@@ -1358,6 +1358,28 @@ try {
   await key("z", { ctrlKey: true });
   await key("z", { ctrlKey: true });
 
+  section("Text on a path");
+  await key("Escape");
+  await key("Escape");
+  const beforePath = layerCount();
+  await key("\\", { code: "Backslash" });
+  await drag([60, 420], [380, 380], { ctrlKey: true });
+  await key("t");
+  await click(120, 520);
+  await type("along");
+  await key("Escape");
+  await clickRow("along");
+  await clickRow(layerRows()[1].textContent, true);
+  check(status().includes("2 selected"), `a text and a line selected (${status()})`);
+  await fire(rowOf("along"), new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  await press([...document.querySelectorAll('[role="menuitem"]')].find((i) => i.textContent === "Put text on path"));
+  check(layerCount() === beforePath + 1, "the text takes the line's shape, and the line goes");
+  await checkScreen("with text on a path");
+  await key("z", { ctrlKey: true });
+  check(layerCount() === beforePath + 2, "one undo step");
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+
   section("Masks and effects");
   await key("Escape");
   const beforeMasks = layerCount();

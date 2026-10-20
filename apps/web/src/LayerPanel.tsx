@@ -39,6 +39,9 @@ export type LayerActions = {
   /** The topmost selected shape clips the rest. */
   makeMask: () => void;
   releaseMask: () => void;
+  /** The selected text runs along the selected path. */
+  textOnPath: () => void;
+  releaseText: () => void;
   toggleVisible: () => void;
   toggleLocked: () => void;
   remove: () => void;
@@ -284,6 +287,8 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
                     {MOD} {ALT} 7
                   </ContextMenuShortcut>
                 </ContextMenuItem>
+                <ContextMenuItem onSelect={actions.textOnPath}>Put text on path</ContextMenuItem>
+                <ContextMenuItem onSelect={actions.releaseText}>Release text from path</ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={() => actions.arrange("forward")}>
                   Bring forward

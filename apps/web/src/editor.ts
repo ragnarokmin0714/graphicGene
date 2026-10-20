@@ -666,6 +666,15 @@ export class EditorHandle {
     return this.inner.makeClippingMask();
   }
 
+  /** Run the selected text along the selected path, which goes; false without one of each. */
+  putTextOnPath(): boolean {
+    return this.inner.putTextOnPath();
+  }
+
+  releaseTextFromPath(): boolean {
+    return this.inner.releaseTextFromPath();
+  }
+
   releaseClippingMask(): boolean {
     return this.inner.releaseClippingMask();
   }

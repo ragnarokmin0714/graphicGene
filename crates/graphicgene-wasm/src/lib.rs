@@ -651,6 +651,17 @@ impl Editor {
         self.session.make_clipping_mask().map_err(to_js)
     }
 
+    /// Run the selected text along the selected path, which goes.
+    #[wasm_bindgen(js_name = putTextOnPath)]
+    pub fn put_text_on_path(&mut self) -> Result<bool, JsError> {
+        self.session.put_text_on_path().map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = releaseTextFromPath)]
+    pub fn release_text_from_path(&mut self) -> Result<bool, JsError> {
+        self.session.release_text_from_path().map_err(to_js)
+    }
+
     #[wasm_bindgen(js_name = releaseClippingMask)]
     pub fn release_clipping_mask(&mut self) -> Result<bool, JsError> {
         self.session.release_clipping_mask().map_err(to_js)

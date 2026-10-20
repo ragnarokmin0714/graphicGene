@@ -75,6 +75,59 @@ impl Session {
         Ok(family)
     }
 
+    /// Run the selected text along the selected path, as Illustrator's type
+    /// on a path does: the path's shape becomes the text's, and the path
+    /// itself goes. One undo step; false without one text and one path
+    /// selected.
+    pub fn put_text_on_path(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        let roots = crate::layers::roots(&self.document, self.selection.ids())?;
+        let [a, b] = roots[..] else {
+            return Ok(false);
+        };
+        let kind = |id| self.document.get(id).map(|n| &n.kind);
+        let (text, path) = match (kind(a)?, kind(b)?) {
+            (NodeKind::Text(_), NodeKind::Vector(_)) => (a, b),
+            (NodeKind::Vector(_), NodeKind::Text(_)) => (b, a),
+            _ => return Ok(false),
+        };
+        let NodeKind::Vector(vector) = kind(path)? else {
+            return Ok(false);
+        };
+        // The path into the text's own space.
+        let to_text =
+            self.document.world_transform(text)?.inverse() * self.document.world_transform(path)?;
+        let mut curve = vector.path.clone();
+        curve.apply_affine(to_text);
+        self.execute(Command::Batch(vec![
+            Command::SetTextCurve {
+                id: text,
+                curve: Some(Box::new(curve)),
+            },
+            Command::Detach { id: path },
+        ]))?;
+        self.selection.set([text]);
+        Ok(true)
+    }
+
+    /// Set the selected texts on a path straight again. One undo step.
+    pub fn release_text_from_path(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        let mut commands = Vec::new();
+        for &id in self.selection.ids() {
+            if let NodeKind::Text(text) = &self.document.get(id)?.kind
+                && text.curve.is_some()
+            {
+                commands.push(Command::SetTextCurve { id, curve: None });
+            }
+        }
+        if commands.is_empty() {
+            return Ok(false);
+        }
+        self.execute(Command::Batch(commands))?;
+        Ok(true)
+    }
+
     /// The families of the document's own fonts, each once.
     pub fn document_families(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();

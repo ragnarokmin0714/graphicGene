@@ -55,6 +55,7 @@ them.
 | `Ctrl/⌘ C` `X` `V`, `Ctrl/⌘ D` or `J` | Copy, cut, paste — in place, into this document or another tab's — and duplicate. In Illustrator's shortcuts `Ctrl/⌘ D` is Transform Again: the last move once more, copying again after an `Alt`-drag |
 | `Ctrl/⌘ F` `B` (Illustrator's) | Paste in front of or behind the selection, in place — what was last copied or pasted here |
 | `Ctrl/⌘ G`, `Ctrl/⌘ Shift G` | Group, ungroup |
+| Layers panel menu → Put text on path | With a text and a path selected, the text runs along the path, which goes — Illustrator's type on a path; the text's alignment slides it along. *Release text from path* sets it straight |
 | `Ctrl/⌘ 7`, `Ctrl/⌘ Alt 7` | Make a clipping mask — the topmost selected shape clips the rest, as in Illustrator — or release it; also in the layers panel's menu |
 | Layer and Effects, in the properties panel | Opacity and a blend mode; a drop shadow (offset, blur, colour) and a layer blur. A translucent or blended group fades and blends as one picture |
 | `Ctrl/⌘ ]` `[`, with `Shift` | Bring forward, send backward — with `Shift`, to the front or back |

@@ -138,6 +138,12 @@ export function App() {
         }
       },
       releaseMask: () => run((editor) => editor.releaseClippingMask()),
+      textOnPath: () => {
+        if (run((editor) => editor.putTextOnPath()) === false) {
+          setNotice("Select one text and one path to put it on");
+        }
+      },
+      releaseText: () => run((editor) => editor.releaseTextFromPath()),
       toggleVisible: () => run((editor) => editor.toggleVisible()),
       toggleLocked: () => run((editor) => editor.toggleLocked()),
       remove: () => run((editor) => editor.deleteSelection()),

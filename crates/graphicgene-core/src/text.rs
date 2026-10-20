@@ -115,6 +115,10 @@ pub struct TextNode {
     /// Stretches set in another size, weight or colour; see `TextSpan`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spans: Vec<TextSpan>,
+    /// A curve in the node's own space for the text to run along, on one
+    /// line, its baseline on the curve: Illustrator's type on a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<Box<BezPath>>,
     /// Outlines and the text box, from the layout pass. Not saved: they
     /// follow from the content, the style and the fonts at hand.
     #[serde(skip)]
@@ -132,6 +136,7 @@ impl TextNode {
             style,
             fill: fill.map(Paint::Solid),
             spans: Vec::new(),
+            curve: None,
             layout: None,
             layout_key: 0,
         }
@@ -285,7 +290,142 @@ pub fn layout(fonts: &Fonts, content: &str, style: &TextStyle) -> TextLayout {
 /// Set a text node: its content in its style, character by character as
 /// its spans override it.
 pub fn layout_text(fonts: &Fonts, text: &TextNode) -> TextLayout {
-    layout_with(fonts, &text.content, &text.style, &text.overrides())
+    match &text.curve {
+        Some(curve) => layout_on_curve(fonts, text, curve),
+        None => layout_with(fonts, &text.content, &text.style, &text.overrides()),
+    }
+}
+
+/// How closely a curve's length is measured, in document units.
+const ARCLEN_ACCURACY: f64 = 1e-3;
+
+/// Text along `curve`: one line — a newline is a space — each glyph
+/// centred on its place along the curve's length and turned with it, its
+/// baseline on the curve. The alignment places the line along the curve;
+/// glyphs that would run off either end are not drawn.
+fn layout_on_curve(fonts: &Fonts, text: &TextNode, curve: &BezPath) -> TextLayout {
+    use kurbo::{ParamCurve, ParamCurveArclen};
+    let style = &text.style;
+    let overrides = text.overrides();
+    let none = Overrides::default();
+    let mut shaper = Shaper::new(fonts, &style.family);
+
+    // Each glyph, in order, at its place along the line.
+    struct Placed {
+        index: usize,
+        glyph: GlyphId,
+        x: f64,
+        advance: f64,
+        scale: f64,
+        fill: Option<Paint>,
+    }
+    let mut placed = Vec::new();
+    let mut x = 0.0;
+    let mut previous: Option<(usize, GlyphId, f64)> = None;
+    for (i, c) in text.content.chars().enumerate() {
+        let c = if c == '\n' || c == '\r' { ' ' } else { c };
+        let o = overrides.get(i).unwrap_or(&none);
+        let size = o.size.unwrap_or(style.size);
+        let weight = o.weight.unwrap_or(style.weight);
+        let Some((index, glyph, exact)) = shaper.glyph(c, weight) else {
+            if !c.is_control() {
+                shaper.missing.insert((weight, c));
+            }
+            previous = None;
+            continue;
+        };
+        if !exact {
+            shaper.missing.insert((weight, c));
+        }
+        let scale = size / f64::from(shaper.faces[index].units_per_em());
+        if let Some((before, left, before_size)) = previous
+            && before == index
+            && before_size == size
+        {
+            x += shaper.kerning(index, left, glyph) * scale;
+        }
+        let advance = f64::from(shaper.faces[index].glyph_hor_advance(glyph).unwrap_or(0)) * scale;
+        placed.push(Placed {
+            index,
+            glyph,
+            x,
+            advance,
+            scale,
+            fill: o.fill.clone(),
+        });
+        x += advance;
+        previous = Some((index, glyph, size));
+    }
+
+    let segments: Vec<_> = curve.segments().collect();
+    let lengths: Vec<f64> = segments.iter().map(|s| s.arclen(ARCLEN_ACCURACY)).collect();
+    let total: f64 = lengths.iter().sum();
+    let start = match style.align {
+        TextAlign::Left => 0.0,
+        TextAlign::Center => (total - x) / 2.0,
+        TextAlign::Right => total - x,
+    };
+    // The point at `along` the curve, and the direction it runs there.
+    let at = |along: f64| -> Option<(Point, f64)> {
+        if !(0.0..=total).contains(&along) {
+            return None;
+        }
+        let point = |segment: &kurbo::PathSeg, t: f64| {
+            let (a, b) = if t < 1.0 - 1e-4 {
+                (segment.eval(t), segment.eval(t + 1e-4))
+            } else {
+                (segment.eval(t - 1e-4), segment.eval(t))
+            };
+            (segment.eval(t), (b - a).atan2())
+        };
+        let mut left = along;
+        for (segment, &length) in segments.iter().zip(&lengths) {
+            if left <= length && length > 0.0 {
+                return Some(point(segment, segment.inv_arclen(left, ARCLEN_ACCURACY)));
+            }
+            left -= length;
+        }
+        // Rounding past the very end: the end.
+        segments.last().map(|segment| point(segment, 1.0))
+    };
+
+    let mut path = BezPath::new();
+    let mut coloured: Vec<(Paint, BezPath)> = Vec::new();
+    for glyph in placed {
+        let Some((point, angle)) = at(start + glyph.x + glyph.advance / 2.0) else {
+            continue;
+        };
+        let mut outline = BezPath::new();
+        let mut builder = Outline {
+            path: &mut outline,
+            transform: Affine::translate(point.to_vec2())
+                * Affine::rotate(angle)
+                * Affine::translate((-glyph.advance / 2.0, 0.0))
+                * Affine::scale_non_uniform(glyph.scale, -glyph.scale),
+        };
+        shaper.faces[glyph.index].outline_glyph(glyph.glyph, &mut builder);
+        match glyph.fill {
+            Some(fill) => match coloured.iter_mut().find(|(f, _)| *f == fill) {
+                Some((_, all)) => all.extend(outline),
+                None => coloured.push((fill, outline)),
+            },
+            None => path.extend(outline),
+        }
+    }
+    let mut layout = TextLayout {
+        path,
+        coloured,
+        bounds: Rect::ZERO,
+        missing: shaper.missing,
+    };
+    let ink = layout.ink_bounds();
+    let line = curve.bounding_box();
+    layout.bounds = if layout.path.elements().is_empty() && layout.coloured.is_empty() {
+        line
+    } else {
+        ink.union(line)
+    };
+    layout
 }
 
 /// One line, laid out from x = 0 on its own baseline.
@@ -609,6 +749,9 @@ pub(crate) fn layout_key(fonts: &Fonts, text: &TextNode) -> u64 {
     text.style.line_height.to_bits().hash(&mut hasher);
     text.style.align.hash(&mut hasher);
     text.style.weight.hash(&mut hasher);
+    if let Some(curve) = &text.curve {
+        curve.to_svg().hash(&mut hasher);
+    }
     for span in &text.spans {
         (span.start, span.end, span.weight).hash(&mut hasher);
         span.size.map(f64::to_bits).hash(&mut hasher);

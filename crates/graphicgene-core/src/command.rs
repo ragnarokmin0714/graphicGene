@@ -97,6 +97,11 @@ pub enum Command {
         content: String,
         spans: Vec<TextSpan>,
     },
+    /// Run a text along a curve, or set it straight again.
+    SetTextCurve {
+        id: NodeId,
+        curve: Option<Box<BezPath>>,
+    },
     SetTextStyle {
         id: NodeId,
         style: TextStyle,
@@ -315,6 +320,17 @@ impl Command {
                 })
             }
 
+            Command::SetTextCurve { id, curve } => {
+                let NodeKind::Text(text) = &mut doc.get_mut(*id)?.kind else {
+                    return Err(CoreError::NotText(*id));
+                };
+                let previous = std::mem::replace(&mut text.curve, curve.clone());
+                Ok(Command::SetTextCurve {
+                    id: *id,
+                    curve: previous,
+                })
+            }
+
             Command::SetTextStyle { id, style } => {
                 let NodeKind::Text(text) = &mut doc.get_mut(*id)?.kind else {
                     return Err(CoreError::NotText(*id));
@@ -368,6 +384,7 @@ impl Command {
             | Command::SetPath { id, .. }
             | Command::SetShape { id, .. }
             | Command::SetText { id, .. }
+            | Command::SetTextCurve { id, .. }
             | Command::SetTextStyle { id, .. } => Some(*id),
             Command::Batch(commands) => commands.first().and_then(Command::target),
             Command::SetArtboard { .. } | Command::SetGuides { .. } => None,
