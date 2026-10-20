@@ -1310,6 +1310,12 @@ try {
   );
   check(parsed.documentElement.getAttribute("width") === "800", "and the artboard's size");
 
+  await exportAs("PDF");
+  const pdf = downloads.at(-1);
+  check(pdf.filename === "graphicgene.pdf" && pdf.type === "application/pdf", "Export → PDF downloads graphicgene.pdf");
+  const pdfText = new TextDecoder("latin1").decode(await pdf.arrayBuffer());
+  check(pdfText.startsWith("%PDF-1.4") && pdfText.includes("/MediaBox [0 0 800 600]"), "a page the artboard's size");
+
   await exportAs("PNG2×");
   await wait(20);
   const png = downloads.at(-1);

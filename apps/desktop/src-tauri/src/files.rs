@@ -131,6 +131,7 @@ fn filter_for(name: &str) -> Option<(&'static str, &'static str)> {
         "json" => Some(("graphicgene project", "json")),
         "svg" => Some(("SVG image", "svg")),
         "png" => Some(("PNG image", "png")),
+        "pdf" => Some(("PDF document", "pdf")),
         _ => None,
     }
 }
@@ -203,6 +204,7 @@ mod tests {
         );
         assert_eq!(filter_for("graphicgene@3x.PNG"), Some(("PNG image", "png")));
         assert_eq!(filter_for("graphicgene.svg"), Some(("SVG image", "svg")));
+        assert_eq!(filter_for("graphicgene.pdf"), Some(("PDF document", "pdf")));
         assert_eq!(filter_for("untitled"), None);
     }
 }

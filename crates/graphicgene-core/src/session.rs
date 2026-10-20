@@ -389,6 +389,11 @@ impl Session {
         crate::svg::to_svg(&self.document)
     }
 
+    /// The artboard as a one-page PDF; see `pdf.rs`.
+    pub fn export_pdf(&self) -> Result<Vec<u8>> {
+        crate::pdf::to_pdf(&self.document)
+    }
+
     /// Run the layout pass and hand over what changed since the last call:
     /// the start of every frame's render.
     pub fn prepare_render(&mut self) -> Result<Changes> {

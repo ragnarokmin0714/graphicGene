@@ -27,6 +27,7 @@ pub mod layout;
 pub mod node;
 pub mod paint;
 pub mod path_edit;
+pub mod pdf;
 pub mod pen;
 pub mod pencil;
 pub mod project;

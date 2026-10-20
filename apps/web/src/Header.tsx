@@ -25,6 +25,7 @@ type Props = {
   onPlace: () => void;
   onDownload: () => void;
   onExportSvg: () => void;
+  onExportPdf: () => void;
   /** `scale` pixels per document unit; `transparent` leaves out the white page. */
   onExportPng: (scale: number, transparent: boolean) => void;
   keymap: Keymap;
@@ -34,7 +35,17 @@ type Props = {
 /** PNG scales offered, as in every design tool's export menu. */
 const PNG_SCALES = [1, 2, 3];
 
-export function Header({ desktop, onOpen, onPlace, onDownload, onExportSvg, onExportPng, keymap, onKeymap }: Props) {
+export function Header({
+  desktop,
+  onOpen,
+  onPlace,
+  onDownload,
+  onExportSvg,
+  onExportPdf,
+  onExportPng,
+  keymap,
+  onKeymap,
+}: Props) {
   // A per-viewer choice, like the theme: not part of the document.
   const [transparent, setTransparent] = useState(false);
   return (
@@ -72,7 +83,7 @@ export function Header({ desktop, onOpen, onPlace, onDownload, onExportSvg, onEx
               </DropdownMenuTrigger>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={6}>
-              {desktop ? "Save the artwork as SVG or PNG" : "Download the artwork as SVG or PNG"}
+              {desktop ? "Save the artwork as SVG, PDF or PNG" : "Download the artwork as SVG, PDF or PNG"}
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="min-w-52">
@@ -81,6 +92,10 @@ export function Header({ desktop, onOpen, onPlace, onDownload, onExportSvg, onEx
               <DropdownMenuShortcut>
                 {MOD} {SHIFT} E
               </DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onExportPdf}>
+              PDF
+              <DropdownMenuShortcut>for print</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {PNG_SCALES.map((scale) => (

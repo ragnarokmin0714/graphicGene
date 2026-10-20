@@ -1,0 +1,572 @@
+//! PDF export: the artboard as one page of vector artwork, for print.
+//!
+//! Core does no IO: this returns the file's bytes, and the app layer decides
+//! where they go, as for SVG. The page is the artboard's size with one
+//! document unit to one point — 72 to the inch, as Illustrator places a
+//! pixel — and its white is the paper's: nothing is drawn under the artwork.
+//!
+//! What is drawn matches the renderer rather than the tree: each shape's
+//! opacity is its own times its groups', as `graphicgene_render` bakes it,
+//! and text goes out as its outlines, as in SVG, so the file prints the same
+//! where the font is not installed. Gradients interpolate in sRGB, as the
+//! renderer does; their stops' own transparency is drawn opaque, which a PDF
+//! shading cannot carry without a soft mask per gradient. JPEG pictures go
+//! in as the files they are; PNG pictures as their decoded pixels,
+//! uncompressed — the core has no deflate — with their transparency as a
+//! soft mask.
+//!
+//! Hand-written rather than through a PDF crate: one page of paths, colours,
+//! shadings and images is a small part of the format, and like `svg.rs` it
+//! keeps the core's dependencies to what it already has.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use crate::color::LinearRgba;
+use crate::doc::Document;
+use crate::error::Result;
+use crate::geom::{Affine, BezPath, PathEl, Point, Shape};
+use crate::image::ImageNode;
+use crate::node::{BlendMode, FillRule, LineCap, LineJoin, NodeId, NodeKind, Stroke};
+use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
+
+/// The document as a one-page PDF the size of its artboard.
+pub fn to_pdf(doc: &Document) -> Result<Vec<u8>> {
+    let artboard = doc.artboard();
+    let mut pdf = Pdf::default();
+    // Objects 1 to 4 are the catalog, the page tree, the page and its
+    // content, written last, once the resources the content uses are known.
+    for _ in 0..4 {
+        pdf.reserve();
+    }
+    let mut page = Page::default();
+    // PDF's y runs up from the bottom; the document's runs down from the top.
+    let _ = writeln!(page.content, "1 0 0 -1 0 {} cm", number(artboard.height));
+    for &child in doc.children_of(doc.root())? {
+        page.node(doc, &mut pdf, child, Affine::IDENTITY, 1.0)?;
+    }
+
+    pdf.set(1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+    pdf.set(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec());
+    let mut resources = String::from("<<");
+    for (kind, entries) in [
+        ("ExtGState", &page.states),
+        ("Shading", &page.shadings),
+        ("XObject", &page.images),
+    ] {
+        if entries.is_empty() {
+            continue;
+        }
+        let _ = write!(resources, " /{kind} <<");
+        for (name, id) in entries {
+            let _ = write!(resources, " /{name} {id} 0 R");
+        }
+        resources.push_str(" >>");
+    }
+    resources.push_str(" >>");
+    pdf.set(
+        3,
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources {resources} /Contents 4 0 R >>",
+            number(artboard.width),
+            number(artboard.height)
+        )
+        .into_bytes(),
+    );
+    pdf.set(4, stream("", page.content.as_bytes()));
+    Ok(pdf.finish())
+}
+
+/// The file's numbered objects, each written whole before the file is put
+/// together with its cross-reference table.
+#[derive(Default)]
+struct Pdf {
+    objects: Vec<Vec<u8>>,
+}
+
+impl Pdf {
+    /// A number for an object written later.
+    fn reserve(&mut self) -> usize {
+        self.objects.push(Vec::new());
+        self.objects.len()
+    }
+
+    fn set(&mut self, id: usize, body: Vec<u8>) {
+        self.objects[id - 1] = body;
+    }
+
+    fn add(&mut self, body: Vec<u8>) -> usize {
+        self.objects.push(body);
+        self.objects.len()
+    }
+
+    fn finish(self) -> Vec<u8> {
+        // The comment's bytes above 127 mark the file as binary, as the
+        // format asks of files with binary streams.
+        let mut out = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();
+        let mut offsets = Vec::with_capacity(self.objects.len());
+        for (i, body) in self.objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n", i + 1).bytes());
+            out.extend(body);
+            out.extend(b"\nendobj\n");
+        }
+        let xref = out.len();
+        let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1);
+        for offset in offsets {
+            let _ = writeln!(table, "{offset:010} 00000 n ");
+        }
+        let _ = write!(
+            table,
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            self.objects.len() + 1
+        );
+        out.extend(table.bytes());
+        out
+    }
+}
+
+/// A stream object: `dictionary` (without its brackets) and the bytes.
+fn stream(dictionary: &str, data: &[u8]) -> Vec<u8> {
+    let mut out = format!("<< {dictionary} /Length {} >>\nstream\n", data.len()).into_bytes();
+    out.extend(data);
+    out.extend(b"\nendstream");
+    out
+}
+
+/// The page's content stream and the resources it names.
+#[derive(Default)]
+struct Page {
+    content: String,
+    /// Graphics states for opacity and blend modes, by name: one per
+    /// combination used.
+    states: BTreeMap<String, usize>,
+    shadings: BTreeMap<String, usize>,
+    /// Pictures by name, each written once however often it is drawn.
+    images: BTreeMap<String, usize>,
+    /// Picture keys to the names they were written under.
+    image_names: BTreeMap<String, String>,
+}
+
+impl Page {
+    fn node(
+        &mut self,
+        doc: &Document,
+        pdf: &mut Pdf,
+        id: NodeId,
+        parent: Affine,
+        parent_opacity: f32,
+    ) -> Result<()> {
+        let node = doc.get(id)?;
+        if !node.common.visible || node.common.opacity <= 0.0 {
+            return Ok(());
+        }
+        let world = parent * node.common.transform;
+        let opacity = parent_opacity * node.common.opacity;
+        let blend = node.common.blend_mode;
+        match &node.kind {
+            NodeKind::Group(group) => {
+                for &child in &group.children {
+                    self.node(doc, pdf, child, world, opacity)?;
+                }
+            }
+            NodeKind::Vector(vector) => {
+                self.shape(
+                    pdf,
+                    &vector.path,
+                    world,
+                    opacity,
+                    blend,
+                    vector.fill.as_ref(),
+                    vector.fill_rule,
+                    vector.stroke,
+                );
+            }
+            NodeKind::Text(text) => {
+                if let Some(layout) = &text.layout {
+                    self.shape(
+                        pdf,
+                        &layout.path,
+                        world,
+                        opacity,
+                        blend,
+                        text.fill.as_ref(),
+                        FillRule::NonZero,
+                        None,
+                    );
+                }
+            }
+            NodeKind::Image(image) => self.image(doc, pdf, image, world, opacity, blend),
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shape(
+        &mut self,
+        pdf: &mut Pdf,
+        path: &BezPath,
+        world: Affine,
+        opacity: f32,
+        blend: BlendMode,
+        fill: Option<&Paint>,
+        rule: FillRule,
+        stroke: Option<Stroke>,
+    ) {
+        let ops = path_ops(path);
+        if ops.is_empty() {
+            return;
+        }
+        let even_odd = rule == FillRule::EvenOdd;
+        self.content.push_str("q\n");
+        transform(&mut self.content, world);
+        match fill {
+            Some(Paint::Solid(color)) => {
+                let state = self.state(pdf, opacity * color.a, 1.0, blend);
+                let _ = writeln!(self.content, "/{state} gs {} rg", rgb(*color));
+                self.content.push_str(&ops);
+                self.content.push_str(if even_odd { "f*\n" } else { "f\n" });
+            }
+            Some(Paint::Gradient(gradient)) => {
+                let bounds = path.bounding_box();
+                let state = self.state(pdf, opacity, 1.0, blend);
+                if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+                    // No box to spread over: the last colour, as drawn.
+                    let last = gradient.stops[gradient.stops.len() - 1].color;
+                    let _ = writeln!(self.content, "/{state} gs {} rg", rgb(last));
+                    self.content.push_str(&ops);
+                    self.content.push_str(if even_odd { "f*\n" } else { "f\n" });
+                } else {
+                    let shading = self.shading(pdf, gradient);
+                    let _ = writeln!(self.content, "q /{state} gs");
+                    self.content.push_str(&ops);
+                    self.content
+                        .push_str(if even_odd { "W* n\n" } else { "W n\n" });
+                    // The gradient's unit square over the path's box.
+                    transform(
+                        &mut self.content,
+                        Affine::new([
+                            bounds.width(),
+                            0.0,
+                            0.0,
+                            bounds.height(),
+                            bounds.x0,
+                            bounds.y0,
+                        ]),
+                    );
+                    let _ = writeln!(self.content, "/{shading} sh Q");
+                }
+            }
+            None => {}
+        }
+        if let Some(stroke) = stroke {
+            let state = self.state(pdf, 1.0, opacity * stroke.color.a, blend);
+            let cap = match stroke.cap {
+                LineCap::Butt => 0,
+                LineCap::Round => 1,
+                LineCap::Square => 2,
+            };
+            let join = match stroke.join {
+                LineJoin::Miter => 0,
+                LineJoin::Round => 1,
+                LineJoin::Bevel => 2,
+            };
+            let dash = match stroke.dash {
+                Some(d) if d.length + d.gap > 0.0 => {
+                    format!("[{} {}] 0 d", number(d.length), number(d.gap))
+                }
+                _ => "[] 0 d".to_owned(),
+            };
+            let _ = writeln!(
+                self.content,
+                "/{state} gs {} RG {} w {cap} J {join} j 4 M {dash}",
+                rgb(stroke.color),
+                number(stroke.width)
+            );
+            self.content.push_str(&ops);
+            self.content.push_str("S\n");
+        }
+        self.content.push_str("Q\n");
+    }
+
+    fn image(
+        &mut self,
+        doc: &Document,
+        pdf: &mut Pdf,
+        image: &ImageNode,
+        world: Affine,
+        opacity: f32,
+        blend: BlendMode,
+    ) {
+        let Some(name) = self.picture(doc, pdf, &image.image) else {
+            // Not decoded, and not a JPEG to pass on: the grey box the
+            // canvas shows until the pixels come.
+            let grey = LinearRgba::new(0.6, 0.6, 0.6, 1.0);
+            let path = image.bounds().to_path(0.1);
+            self.shape(
+                pdf,
+                &path,
+                world,
+                opacity,
+                blend,
+                Some(&Paint::Solid(grey)),
+                FillRule::NonZero,
+                None,
+            );
+            return;
+        };
+        let state = self.state(pdf, opacity, 1.0, blend);
+        let _ = writeln!(self.content, "q /{state} gs");
+        transform(&mut self.content, world);
+        // An image fills the unit square, its first row at the top: up, in
+        // PDF's own space, which the page's flip has turned down.
+        transform(
+            &mut self.content,
+            Affine::new([image.width, 0.0, 0.0, -image.height, 0.0, image.height]),
+        );
+        let _ = writeln!(self.content, "/{name} Do Q");
+    }
+
+    /// The name picture `key` is written under, writing it the first time.
+    fn picture(&mut self, doc: &Document, pdf: &mut Pdf, key: &str) -> Option<String> {
+        if let Some(name) = self.image_names.get(key) {
+            return Some(name.clone());
+        }
+        let stored = doc.image(key)?;
+        let id = if stored.mime == "image/jpeg"
+            && let Some((width, height, components)) = jpeg_size(&stored.data)
+        {
+            let (space, decode) = match components {
+                1 => ("/DeviceGray", ""),
+                // Adobe's CMYK JPEGs store their inks inverted.
+                4 => ("/DeviceCMYK", " /Decode [1 0 1 0 1 0 1 0]"),
+                _ => ("/DeviceRGB", ""),
+            };
+            pdf.add(stream(
+                &format!(
+                    "/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace {space} /BitsPerComponent 8 /Filter /DCTDecode{decode}"
+                ),
+                &stored.data,
+            ))
+        } else {
+            let pixels = stored.pixels.as_ref()?;
+            let count = pixels.width as usize * pixels.height as usize;
+            let mut rgb = Vec::with_capacity(count * 3);
+            let mut alpha = Vec::with_capacity(count);
+            for px in pixels.rgba.as_chunks::<4>().0 {
+                let a = px[3];
+                // Stored premultiplied, for the renderer; a PDF image is not.
+                let unmultiply = |c: u8| {
+                    if a == 0 {
+                        0
+                    } else {
+                        ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8
+                    }
+                };
+                rgb.extend([unmultiply(px[0]), unmultiply(px[1]), unmultiply(px[2])]);
+                alpha.push(a);
+            }
+            let size = format!(
+                "/Type /XObject /Subtype /Image /Width {} /Height {} /BitsPerComponent 8",
+                pixels.width, pixels.height
+            );
+            let mask = if alpha.iter().any(|&a| a < 255) {
+                let mask = pdf.add(stream(&format!("{size} /ColorSpace /DeviceGray"), &alpha));
+                format!(" /SMask {mask} 0 R")
+            } else {
+                String::new()
+            };
+            pdf.add(stream(
+                &format!("{size} /ColorSpace /DeviceRGB{mask}"),
+                &rgb,
+            ))
+        };
+        let name = format!("Im{}", self.images.len());
+        self.images.insert(name.clone(), id);
+        self.image_names.insert(key.to_owned(), name.clone());
+        Some(name)
+    }
+
+    /// A graphics state for these alphas and blend mode, by name.
+    fn state(&mut self, pdf: &mut Pdf, fill: f32, stroke: f32, blend: BlendMode) -> String {
+        let blend = match blend {
+            BlendMode::Normal => "Normal",
+            BlendMode::Multiply => "Multiply",
+            BlendMode::Screen => "Screen",
+            BlendMode::Overlay => "Overlay",
+        };
+        let (fill, stroke) = (number(fill.into()), number(stroke.into()));
+        let name = format!(
+            "GS{}x{}{blend}",
+            fill.replace('.', "_"),
+            stroke.replace('.', "_")
+        );
+        if !self.states.contains_key(&name) {
+            let id = pdf.add(
+                format!("<< /Type /ExtGState /ca {fill} /CA {stroke} /BM /{blend} >>").into_bytes(),
+            );
+            self.states.insert(name.clone(), id);
+        }
+        name
+    }
+
+    /// A shading for `gradient` in its unit square, by name.
+    fn shading(&mut self, pdf: &mut Pdf, gradient: &Gradient) -> String {
+        let function = colour_function(&gradient.stops);
+        let (start, end) = (gradient.start, gradient.end);
+        let geometry = match gradient.kind {
+            GradientKind::Linear => format!(
+                "/ShadingType 2 /Coords [{} {} {} {}]",
+                number(start.x),
+                number(start.y),
+                number(end.x),
+                number(end.y)
+            ),
+            GradientKind::Radial => format!(
+                "/ShadingType 3 /Coords [{x} {y} 0 {x} {y} {}]",
+                number((end - start).hypot()),
+                x = number(start.x),
+                y = number(start.y)
+            ),
+        };
+        let id = pdf.add(
+            format!(
+                "<< {geometry} /ColorSpace /DeviceRGB /Function {function} /Extend [true true] >>"
+            )
+            .into_bytes(),
+        );
+        let name = format!("Sh{}", self.shadings.len());
+        self.shadings.insert(name.clone(), id);
+        name
+    }
+}
+
+/// The colours from 0 to 1 along a gradient: one interpolation between
+/// each pair of stops, stitched together, the ends held past the first and
+/// last stops.
+fn colour_function(stops: &[ColorStop]) -> String {
+    let mut stops: Vec<ColorStop> = stops.to_vec();
+    if let Some(first) = stops.first().copied()
+        && first.offset > 0.0
+    {
+        stops.insert(
+            0,
+            ColorStop {
+                offset: 0.0,
+                ..first
+            },
+        );
+    }
+    if let Some(last) = stops.last().copied()
+        && last.offset < 1.0
+    {
+        stops.push(ColorStop {
+            offset: 1.0,
+            ..last
+        });
+    }
+    let pair = |a: &ColorStop, b: &ColorStop| {
+        format!(
+            "<< /FunctionType 2 /Domain [0 1] /C0 [{}] /C1 [{}] /N 1 >>",
+            rgb(a.color),
+            rgb(b.color)
+        )
+    };
+    if stops.len() <= 2 {
+        return pair(&stops[0], &stops[stops.len() - 1]);
+    }
+    let pieces: Vec<String> = stops.windows(2).map(|w| pair(&w[0], &w[1])).collect();
+    // Bounds rise strictly: two stops at one offset are a hard edge, kept
+    // as a step too small to see.
+    let mut bounds = Vec::new();
+    let mut last = 0.0f64;
+    for stop in &stops[1..stops.len() - 1] {
+        let at = stop.offset.clamp(0.0, 1.0).max(last + 1e-5).min(1.0);
+        bounds.push(number(at));
+        last = at;
+    }
+    let encode = vec!["0 1"; pieces.len()].join(" ");
+    format!(
+        "<< /FunctionType 3 /Domain [0 1] /Functions [{}] /Bounds [{}] /Encode [{encode}] >>",
+        pieces.join(" "),
+        bounds.join(" ")
+    )
+}
+
+/// A path as PDF's path operators, curves of every kind as cubics.
+fn path_ops(path: &BezPath) -> String {
+    let mut out = String::new();
+    let mut at = Point::ZERO;
+    let mut start = Point::ZERO;
+    let p = |p: Point| format!("{} {}", number(p.x), number(p.y));
+    for el in path.elements() {
+        let _ = match *el {
+            PathEl::MoveTo(a) => {
+                at = a;
+                start = a;
+                writeln!(out, "{} m", p(a))
+            }
+            PathEl::LineTo(a) => {
+                at = a;
+                writeln!(out, "{} l", p(a))
+            }
+            PathEl::QuadTo(c, a) => {
+                let c1 = at + (c - at) * (2.0 / 3.0);
+                let c2 = a + (c - a) * (2.0 / 3.0);
+                at = a;
+                writeln!(out, "{} {} {} c", p(c1), p(c2), p(a))
+            }
+            PathEl::CurveTo(c1, c2, a) => {
+                at = a;
+                writeln!(out, "{} {} {} c", p(c1), p(c2), p(a))
+            }
+            PathEl::ClosePath => {
+                at = start;
+                writeln!(out, "h")
+            }
+        };
+    }
+    out
+}
+
+fn transform(out: &mut String, affine: Affine) {
+    if affine == Affine::IDENTITY {
+        return;
+    }
+    let [a, b, c, d, e, f] = affine.as_coeffs().map(number);
+    let _ = writeln!(out, "{a} {b} {c} {d} {e} {f} cm");
+}
+
+/// sRGB, 0 to 1 for each, as PDF's DeviceRGB takes it.
+fn rgb(color: LinearRgba) -> String {
+    let [r, g, b, _] = color.to_srgb8();
+    [r, g, b].map(|c| number(f64::from(c) / 255.0)).join(" ")
+}
+
+/// A JPEG's width, height and number of colour components, from its frame
+/// header; `None` if it has none.
+fn jpeg_size(data: &[u8]) -> Option<(u16, u16, u8)> {
+    let mut i = 2;
+    while i + 9 < data.len() {
+        if data[i] != 0xff {
+            return None;
+        }
+        let marker = data[i + 1];
+        let length = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
+        // Start-of-frame markers, apart from the three that are not.
+        if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) {
+            let height = u16::from_be_bytes([data[i + 5], data[i + 6]]);
+            let width = u16::from_be_bytes([data[i + 7], data[i + 8]]);
+            return Some((width, height, data[i + 9]));
+        }
+        i += 2 + length;
+    }
+    None
+}
+
+/// A number with at most four decimals and no trailing zeros, and never "-0".
+fn number(v: f64) -> String {
+    let rounded = (v * 1e4).round() / 1e4;
+    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
+    format!("{rounded}")
+}

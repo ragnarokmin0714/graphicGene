@@ -758,6 +758,11 @@ export class EditorHandle {
   }
 
   /** The artwork as SVG text, the size of the artboard; the caller decides where it goes. */
+  /** The artboard as a one-page PDF: vector, text as outlines, for print. */
+  exportPdf(): Uint8Array {
+    return this.inner.exportPdf();
+  }
+
   exportSvg(): string {
     return this.inner.exportSvg();
   }

@@ -459,8 +459,8 @@ The core modules in the order data flows: `doc` (arena + change log),
 `command` (journal), `session` (the rules), then what the session drives —
 `selection`, `hit`, `gesture`, `anchors`, `pen`, `path_edit`, `properties`,
 `layers`, `align`, `snap`, `appearance`, `clipboard`, `shape` (recipes),
-`pencil` (smoothing), `guides` — then `fonts` and `text`, and the outputs: `layout`,
-`svg`, `project`. `testing` (behind a feature, for tests only) builds a font
+`pencil` (smoothing), `guides`, `image` (placed pictures) — then `fonts` and `text`, and the outputs: `layout`,
+`svg`, `pdf`, `project`. `testing` (behind a feature, for tests only) builds a font
 in code.
 
 ```

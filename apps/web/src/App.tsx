@@ -29,6 +29,7 @@ const NEW_ARTBOARD = { width: 800, height: 600 };
 const PROJECT_FILE = "graphicgene-project.json";
 const SVG_FILE = "graphicgene.svg";
 const PNG_FILE = "graphicgene.png";
+const PDF_FILE = "graphicgene.pdf";
 /** Quiet time after the last edit before autosaving, in ms. */
 const AUTOSAVE_DELAY = 800;
 /** Arrow-key nudge, and with Shift held, in document units. */
@@ -431,6 +432,11 @@ export function App() {
     if (svg !== undefined) deliver(SVG_FILE, svg, "image/svg+xml");
   };
 
+  const exportPdf = () => {
+    const pdf = run((editor) => editor.exportPdf());
+    if (pdf !== undefined) deliver(PDF_FILE, new Blob([pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }), "application/pdf");
+  };
+
   const exportPng = (scale: number, transparent: boolean) => {
     const image = run((editor) => editor.exportImage(scale, transparent));
     if (!image) return;
@@ -566,6 +572,7 @@ export function App() {
           onPlace={() => pictureInput.current?.click()}
           onDownload={downloadProject}
           onExportSvg={exportSvg}
+          onExportPdf={exportPdf}
           onExportPng={exportPng}
           keymap={keymap}
           onKeymap={setKeymap}

@@ -368,6 +368,14 @@ impl Editor {
         self.session.export_svg().map_err(to_js)
     }
 
+    /// The artboard as a one-page PDF, for print.
+    #[wasm_bindgen(js_name = exportPdf)]
+    pub fn export_pdf(&mut self) -> Result<Vec<u8>, JsError> {
+        // Text goes out as outlines: lay out what has not been yet.
+        self.session.layout().map_err(to_js)?;
+        self.session.export_pdf().map_err(to_js)
+    }
+
     /// The artboard drawn at `scale` pixels per document unit, for the page
     /// to encode — the browser's PNG encoder is free, one in the wasm is
     /// not. With `transparent`, without the white page. An export is not a
