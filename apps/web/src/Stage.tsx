@@ -5,6 +5,7 @@ import { EYEDROPPER_CURSOR, PEN_CURSOR } from "@/cursors";
 import type {
   EditorHandle,
   Frame,
+  GuideAxis,
   HandleLine,
   Keys,
   Overlay,
@@ -16,7 +17,9 @@ import type {
   Tool,
 } from "@/editor";
 import { FALLBACK } from "@/fonts";
-import { GRADIENT_HANDLE_RADIUS, HANDLE_SIZE, gradientHandleAt, handleAt, handlesOf } from "@/handles";
+import { GRADIENT_HANDLE_RADIUS, HANDLE_SIZE, PICK_RADIUS, gradientHandleAt, handleAt, handlesOf } from "@/handles";
+import { GRID, GRID_MAJOR, RULER, rulerTicks } from "@/rulers";
+import type { ViewPrefs } from "@/useViewPrefs";
 
 type Props = {
   editor: React.RefObject<EditorHandle | null>;
@@ -26,6 +29,8 @@ type Props = {
   tool: Tool;
   /** Colour for the next shape or pen path. */
   nextFill: () => Rgba;
+  /** Rulers and the grid: the viewer's choice. */
+  view: ViewPrefs;
 };
 
 type PointerState = { at: Point } & Keys;
@@ -35,8 +40,18 @@ function keysOf(event: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; m
   return { shift: event.shiftKey, alt: event.altKey, ctrl: event.ctrlKey || event.metaKey };
 }
 
-/** Whether a press went to the core, or pans the view — the one thing the page keeps. */
-type DragKind = "core" | "pan";
+/** Whether a press went to the core, pans the view — the one thing the page keeps — or moves a ruler guide. */
+type DragKind = "core" | "pan" | "guide";
+
+/** The ruler guide under `p`, by its index, if one is within pick distance. */
+function guideAt(overlay: Overlay | null, p: Point): { axis: GuideAxis; index: number } | null {
+  const rulers = overlay?.rulers ?? [];
+  for (let index = rulers.length - 1; index >= 0; index--) {
+    const { axis, at } = rulers[index];
+    if (Math.abs((axis === "vertical" ? p[0] : p[1]) - at) <= PICK_RADIUS / 2) return { axis, index };
+  }
+  return null;
+}
 
 /** How long panning must pause before shifted pixels are redrawn exactly. */
 const SETTLE_DELAY = 150;
@@ -67,7 +82,7 @@ function isTextField(target: EventTarget | null): boolean {
  * (`pointerDown`); this component pans the view, finds the selection handle
  * under a press — handles are screen-sized — and picks the cursor.
  */
-export function Stage({ editor, revision, run, tool, nextFill }: Props) {
+export function Stage({ editor, revision, run, tool, nextFill, view }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<DragKind | null>(null);
   const lastPointer = useRef<PointerState | null>(null);
@@ -246,7 +261,11 @@ export function Stage({ editor, revision, run, tool, nextFill }: Props) {
     if (tool === "direct") return "default";
     if (tool !== "select") return "crosshair";
     if (mode === "path") return "default";
-    return handleTarget(overlay, p)?.cursor ?? "default";
+    const target = handleTarget(overlay, p);
+    if (target) return target.cursor;
+    const guide = guideAt(overlay, p);
+    if (guide) return guide.axis === "vertical" ? "ew-resize" : "ns-resize";
+    return "default";
   };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -264,8 +283,24 @@ export function Stage({ editor, revision, run, tool, nextFill }: Props) {
       setCursor("grabbing");
       return;
     }
-    dragging.current = "core";
+    // A press on a ruler pulls a new guide out of it.
+    const ruler = event.target instanceof Element ? event.target.closest("[data-ruler]") : null;
+    if (ruler) {
+      dragging.current = "guide";
+      const axis = ruler.getAttribute("data-ruler") as GuideAxis;
+      run((ed) => ed.beginGuide(axis, null, p));
+      setCursor(axis === "vertical" ? "ew-resize" : "ns-resize");
+      return;
+    }
     const target = tool === "select" && mode === null ? handleTarget(overlay, p) : null;
+    // A guide under the press moves, unless a handle is there first.
+    const guide = !target && (tool === "select" || tool === "direct") && mode === null ? guideAt(overlay, p) : null;
+    if (guide) {
+      dragging.current = "guide";
+      run((ed) => ed.beginGuide(guide.axis, guide.index, p));
+      return;
+    }
+    dragging.current = "core";
     run((ed) => ed.pointerDown(p, keys, target, nextFill()));
     if (target) setCursor(target.cursor);
   };
@@ -297,6 +332,11 @@ export function Stage({ editor, revision, run, tool, nextFill }: Props) {
     if (!kind) return;
     dragging.current = null;
     if (kind === "core") run((ed) => ed.pointerUp());
+    if (kind === "guide") {
+      // Dropped back on a ruler, the guide goes.
+      const at = toScreen(viewportRef.current, event);
+      run((ed) => ed.endGuide(view.rulers && (at[0] < RULER || at[1] < RULER)));
+    }
     setCursor(cursorAt(toScreen(viewportRef.current, event)));
   };
 
@@ -306,7 +346,7 @@ export function Stage({ editor, revision, run, tool, nextFill }: Props) {
     const kind = dragging.current;
     if (!kind) return;
     dragging.current = null;
-    if (kind === "core") run((ed) => ed.pointerCancel());
+    if (kind === "core" || kind === "guide") run((ed) => ed.pointerCancel());
   };
 
   const onPointerLeave = () => {
@@ -339,7 +379,11 @@ export function Stage({ editor, revision, run, tool, nextFill }: Props) {
       onMouseDown={(event) => event.button === 1 && event.preventDefault()}
     >
       <Canvas editor={editor} revision={revision} />
+      {overlay && view.grid && core && <Grid artboard={overlay.artboard.rect} zoom={core.zoom} />}
       {overlay && <OverlayLayer overlay={overlay} />}
+      {view.rulers && core && (
+        <Rulers zoom={core.zoom} pan={core.pan} width={core.width} height={core.height} />
+      )}
       {overlay?.text && <TextField key={overlay.text.id} text={overlay.text} run={run} />}
     </div>
   );
@@ -478,6 +522,13 @@ function OverlayLayer({ overlay }: { overlay: Overlay }) {
         {overlay.guides.map(([x0, y0, x1, y1], i) => (
           <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} strokeWidth={1} className="stroke-rose-500" />
         ))}
+        {overlay.rulers.map(({ axis, at }, i) =>
+          axis === "vertical" ? (
+            <line key={i} data-guide={axis} x1={at} y1={0} x2={at} y2="100%" strokeWidth={1} className="stroke-cyan-500" />
+          ) : (
+            <line key={i} data-guide={axis} x1={0} y1={at} x2="100%" y2={at} strokeWidth={1} className="stroke-cyan-500" />
+          ),
+        )}
         {overlay.gradient && <GradientHandles gradient={overlay.gradient} />}
         {overlay.pen && <PenLayer pen={overlay.pen} />}
         {overlay.path && <PathLayer path={overlay.path} />}
@@ -508,6 +559,79 @@ function ArtboardChrome({ artboard }: { artboard: Overlay["artboard"] }) {
           {artboard.width} × {artboard.height}
         </span>
       </div>
+    </>
+  );
+}
+
+/**
+ * The grid over the artboard, drawn by the browser as two repeating
+ * gradients: thin lines every `GRID` units, stronger ones every
+ * `GRID × GRID_MAJOR`. The fine lines go when they would crowd together.
+ */
+function Grid({ artboard, zoom }: { artboard: Overlay["artboard"]["rect"]; zoom: number }) {
+  const [x0, y0, x1, y1] = artboard;
+  const minor = GRID * zoom;
+  const major = minor * GRID_MAJOR;
+  const lines = (size: number, color: string) =>
+    [
+      `linear-gradient(to right, ${color} 1px, transparent 1px) 0 0 / ${size}px ${size}px`,
+      `linear-gradient(to bottom, ${color} 1px, transparent 1px) 0 0 / ${size}px ${size}px`,
+    ].join(", ");
+  const layers = [lines(major, "var(--grid-major)")];
+  if (minor >= 6) layers.push(lines(minor, "var(--grid-minor)"));
+  return (
+    <div
+      data-testid="grid"
+      className="pointer-events-none absolute"
+      style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0, background: layers.join(", ") }}
+    />
+  );
+}
+
+/**
+ * Rulers along the top and the left, in document units through the view.
+ * A press on one pulls a guide out of it (see `onPointerDown`); a guide
+ * dropped back on either goes.
+ */
+function Rulers({ zoom, pan, width, height }: { zoom: number; pan: Point; width: number; height: number }) {
+  const label = (value: number) => (Number.isInteger(value) ? value : value.toFixed(1)).toString();
+  return (
+    <>
+      <svg
+        data-ruler="horizontal"
+        aria-label="Horizontal ruler"
+        className="bg-card text-muted-foreground absolute top-0 border-b"
+        style={{ left: RULER, height: RULER, width: Math.max(0, width - RULER) }}
+      >
+        {rulerTicks(zoom, pan[0] - RULER, width - RULER).map((t) => (
+          <g key={t.value}>
+            <line x1={t.at} x2={t.at} y1={t.major ? 0 : RULER - 5} y2={RULER} stroke="currentColor" strokeWidth={1} />
+            {t.major && (
+              <text x={t.at + 3} y={10} fontSize={9} fill="currentColor">
+                {label(t.value)}
+              </text>
+            )}
+          </g>
+        ))}
+      </svg>
+      <svg
+        data-ruler="vertical"
+        aria-label="Vertical ruler"
+        className="bg-card text-muted-foreground absolute left-0 border-r"
+        style={{ top: RULER, width: RULER, height: Math.max(0, height - RULER) }}
+      >
+        {rulerTicks(zoom, pan[1] - RULER, height - RULER).map((t) => (
+          <g key={t.value}>
+            <line y1={t.at} y2={t.at} x1={t.major ? 0 : RULER - 5} x2={RULER} stroke="currentColor" strokeWidth={1} />
+            {t.major && (
+              <text x={10} y={t.at + 3} fontSize={9} fill="currentColor" transform={`rotate(-90 10 ${t.at + 3})`}>
+                {label(t.value)}
+              </text>
+            )}
+          </g>
+        ))}
+      </svg>
+      <div className="bg-card absolute top-0 left-0 border-r border-b" style={{ width: RULER, height: RULER }} />
     </>
   );
 }

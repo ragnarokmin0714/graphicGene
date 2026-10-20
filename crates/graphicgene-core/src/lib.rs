@@ -18,6 +18,7 @@ pub mod doc;
 pub mod error;
 pub mod fonts;
 pub mod geom;
+pub mod guides;
 pub mod gesture;
 pub mod hit;
 pub mod layers;

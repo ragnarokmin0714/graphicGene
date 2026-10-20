@@ -7,6 +7,7 @@
 
 use crate::doc::Document;
 use crate::error::Result;
+use crate::guides::GuideAxis;
 use crate::geom::{Point, Rect, Vec2};
 use crate::node::{NodeId, NodeKind};
 
@@ -34,6 +35,14 @@ pub struct Snapped {
     pub guides: [Option<Guide>; 2],
 }
 
+/// What a drag snaps to: other layers, the artboard and the ruler guides,
+/// and a grid of this spacing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SnapTo {
+    pub layers: bool,
+    pub grid: Option<f64>,
+}
+
 /// The lines a drag can snap to.
 #[derive(Debug, Clone, Default)]
 pub struct Snapper {
@@ -41,15 +50,38 @@ pub struct Snapper {
     xs: Vec<Line>,
     /// Horizontal lines, by their y.
     ys: Vec<Line>,
+    /// A grid's spacing: every multiple is a line on both axes.
+    grid: Option<f64>,
 }
+
+/// A line that runs the whole page — a guide, a grid line — so what it
+/// shows when caught spans just the box that caught it.
+const ACROSS: (f64, f64) = (f64::INFINITY, f64::NEG_INFINITY);
 
 impl Snapper {
     /// The artboard's edges and centre lines, and those of every visible
     /// shape and text except `moving` and what is inside it — what is being
     /// dragged cannot snap to itself.
-    pub fn new(doc: &Document, moving: &[NodeId]) -> Result<Self> {
+    pub fn new(doc: &Document, moving: &[NodeId], to: SnapTo) -> Result<Self> {
+        let mut snapper = Snapper {
+            grid: to.grid.filter(|g| *g > 0.0),
+            ..Snapper::default()
+        };
+        if !to.layers {
+            return Ok(snapper);
+        }
+        for guide in doc.guides() {
+            let line = Line {
+                at: guide.at,
+                from: ACROSS.0,
+                to: ACROSS.1,
+            };
+            match guide.axis {
+                GuideAxis::Vertical => snapper.xs.push(line),
+                GuideAxis::Horizontal => snapper.ys.push(line),
+            }
+        }
         let size = doc.artboard();
-        let mut snapper = Snapper::default();
         snapper.add(Rect::new(0.0, 0.0, size.width, size.height));
         for id in doc.walk() {
             let node = doc.get(id)?;
@@ -84,8 +116,8 @@ impl Snapper {
     /// Snap a box being moved: its left, centre or right — whichever is
     /// nearest a line within `tolerance` — and likewise across.
     pub fn snap_box(&self, b: Rect, tolerance: f64) -> Snapped {
-        let x = nearest(&self.xs, [b.x0, b.center().x, b.x1], tolerance);
-        let y = nearest(&self.ys, [b.y0, b.center().y, b.y1], tolerance);
+        let x = nearest(&self.xs, [b.x0, b.center().x, b.x1], tolerance, self.grid);
+        let y = nearest(&self.ys, [b.y0, b.center().y, b.y1], tolerance, self.grid);
         let offset = Vec2::new(x.map_or(0.0, |(d, _)| d), y.map_or(0.0, |(d, _)| d));
         let moved = b + offset;
         Snapped {
@@ -104,9 +136,30 @@ impl Snapper {
 }
 
 /// The smallest shift within `tolerance` that puts one of `edges` on a
-/// line, with the line.
-fn nearest(lines: &[Line], edges: [f64; 3], tolerance: f64) -> Option<(f64, Line)> {
+/// line — or on a multiple of `grid` — with the line.
+fn nearest(
+    lines: &[Line],
+    edges: [f64; 3],
+    tolerance: f64,
+    grid: Option<f64>,
+) -> Option<(f64, Line)> {
     let mut best: Option<(f64, Line)> = None;
+    if let Some(grid) = grid {
+        for edge in edges {
+            let at = (edge / grid).round() * grid;
+            let d = at - edge;
+            if d.abs() <= tolerance && best.is_none_or(|(b, _)| d.abs() < b.abs()) {
+                best = Some((
+                    d,
+                    Line {
+                        at,
+                        from: ACROSS.0,
+                        to: ACROSS.1,
+                    },
+                ));
+            }
+        }
+    }
     for line in lines {
         for edge in edges {
             let d = line.at - edge;

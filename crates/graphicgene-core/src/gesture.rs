@@ -21,7 +21,8 @@ use crate::node::{Node, NodeId, NodeKind, Stroke};
 use crate::paint::Paint;
 use crate::selection::Selection;
 use crate::shape::Primitive;
-use crate::snap::{Guide, Snapper};
+use crate::guides::{self, GuideAxis, Guideline};
+use crate::snap::{Guide, SnapTo, Snapper};
 
 /// A drag shorter than this, in document units, counts as a click. Clicking
 /// with a shape tool places a default-sized shape instead of a sliver.
@@ -267,6 +268,12 @@ enum Kind {
         /// the frame: what Transform Again scales about.
         anchor: (f64, f64),
     },
+    /// Dragging a ruler guide, new or not.
+    Guideline {
+        index: usize,
+        /// The guides at the press, put back on cancel.
+        original: Vec<Guideline>,
+    },
     /// Dragging one end of a shape's gradient.
     Gradient {
         id: NodeId,
@@ -325,7 +332,7 @@ impl Gesture {
         selection: &Selection,
         kind: TransformKind,
         start: Point,
-        snapping: bool,
+        snap_to: Option<SnapTo>,
     ) -> Result<Option<Gesture>> {
         let ids = selection.ids();
         let Some(frame) = Frame::of(doc, ids)? else {
@@ -343,10 +350,9 @@ impl Gesture {
             TransformKind::Scale { .. } => is_square_to_page(&frame),
             TransformKind::Rotate => false,
         };
-        let snap = if snapping && snaps {
-            Some(Snapper::new(doc, ids)?)
-        } else {
-            None
+        let snap = match snap_to {
+            Some(to) if snaps => Some(Snapper::new(doc, ids, to)?),
+            _ => None,
         };
         let mut originals = Vec::with_capacity(ids.len());
         for &id in ids {
@@ -383,13 +389,13 @@ impl Gesture {
         shape: ShapeKind,
         fill: LinearRgba,
         start: Point,
-        snap: Option<f64>,
+        snap: Option<(SnapTo, f64)>,
     ) -> Result<Gesture> {
         let mut guides = [None; 2];
         let mut start = start;
         let snapper = match snap {
-            Some(tolerance) => {
-                let snapper = Snapper::new(doc, &[])?;
+            Some((to, tolerance)) => {
+                let snapper = Snapper::new(doc, &[], to)?;
                 let snapped = snapper.snap_point(start, tolerance);
                 start += snapped.offset;
                 guides = snapped.guides;
@@ -451,6 +457,62 @@ impl Gesture {
             base: vec![id],
             guides: [None; 2],
         }))
+    }
+
+    /// Start dragging the guide at `index`, or with `None` a new one along
+    /// `axis`, from a ruler. The guide is in the document while it moves;
+    /// the journal hears of it on release.
+    pub fn guideline(
+        doc: &mut Document,
+        axis: GuideAxis,
+        index: Option<usize>,
+        start: Point,
+    ) -> Result<Option<Gesture>> {
+        let original = doc.guides().to_vec();
+        let index = match index {
+            Some(i) if i < original.len() => i,
+            Some(_) => return Ok(None),
+            None => {
+                let at = match axis {
+                    GuideAxis::Vertical => start.x,
+                    GuideAxis::Horizontal => start.y,
+                };
+                doc.guides_mut().push(Guideline {
+                    axis,
+                    at: guides::round(at),
+                });
+                original.len()
+            }
+        };
+        Ok(Some(Gesture {
+            kind: Kind::Guideline { index, original },
+            start,
+            current: start,
+            base: Vec::new(),
+            guides: [None; 2],
+        }))
+    }
+
+    /// Finish a guide drag: keep where it went, or with `remove` — dropped
+    /// back on a ruler — take it away. One undo step either way.
+    pub fn commit_guideline(
+        self,
+        doc: &mut Document,
+        journal: &mut Journal,
+        remove: bool,
+    ) -> Result<()> {
+        let Kind::Guideline { index, original } = self.kind else {
+            return Ok(());
+        };
+        let mut finals = doc.guides().to_vec();
+        if remove && index < finals.len() {
+            finals.remove(index);
+        }
+        *doc.guides_mut() = original.clone();
+        if finals != original {
+            journal.execute(doc, Command::SetGuides { guides: finals })?;
+        }
+        Ok(())
     }
 
     /// Start a pencil stroke in `color`. Like a new shape, the node renders
@@ -623,6 +685,14 @@ impl Gesture {
                 };
                 shape.write(doc, *id, rect, from, to)?;
             }
+            Kind::Guideline { index, .. } => {
+                if let Some(guide) = doc.guides_mut().get_mut(*index) {
+                    guide.at = guides::round(match guide.axis {
+                        GuideAxis::Vertical => point.x,
+                        GuideAxis::Horizontal => point.y,
+                    });
+                }
+            }
             Kind::Pencil {
                 id,
                 track,
@@ -705,6 +775,10 @@ impl Gesture {
                 }
                 Ok(None)
             }
+            Kind::Guideline { .. } => {
+                self.commit_guideline(doc, journal, false)?;
+                Ok(None)
+            }
             Kind::Pencil {
                 id,
                 track,
@@ -742,6 +816,11 @@ impl Gesture {
                 if let NodeKind::Vector(vector) = &mut doc.get_mut(id)?.kind {
                     vector.fill = Some(original);
                 }
+            }
+            Kind::Guideline { original, .. } => {
+                *doc.guides_mut() = original;
+                // A guide drag leaves the selection alone.
+                return Ok(());
             }
             Kind::Marquee { .. } => {}
         }
@@ -847,6 +926,7 @@ impl Gesture {
             Kind::Create { .. } | Kind::Pencil { .. } => "create",
             Kind::Marquee { .. } => "marquee",
             Kind::Gradient { .. } => "gradient",
+            Kind::Guideline { .. } => "guide",
         }
     }
 }

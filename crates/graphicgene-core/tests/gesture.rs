@@ -63,7 +63,7 @@ fn drag(
     to: (f64, f64),
     modifiers: Modifiers,
 ) {
-    let mut gesture = Gesture::transform(doc, selection, kind, from.into(), false)
+    let mut gesture = Gesture::transform(doc, selection, kind, from.into(), None)
         .unwrap()
         .expect("selection has a frame");
     gesture
@@ -173,7 +173,7 @@ fn a_whole_drag_is_one_undo_step() {
         &selection,
         TransformKind::Move,
         Point::new(5.0, 5.0),
-        false,
+        None,
     )
     .unwrap()
     .unwrap();
@@ -384,7 +384,7 @@ fn cancel_restores_transforms_and_selection() {
         &selection,
         TransformKind::Move,
         Point::new(0.0, 0.0),
-        false,
+        None,
     )
     .unwrap()
     .unwrap();

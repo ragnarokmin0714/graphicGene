@@ -26,6 +26,7 @@ use graphicgene_core::color::LinearRgba;
 use graphicgene_core::command::Command;
 use graphicgene_core::geom::{Affine, BezPath, Ellipse, Point, Rect, Shape, Size, Vec2};
 use graphicgene_core::gesture::{GradientEnd, Modifiers, ShapeKind, TransformKind};
+use graphicgene_core::guides::GuideAxis;
 use graphicgene_core::layers::{Arrange, Drop};
 use graphicgene_core::node::{LineCap, LineJoin, Node, NodeId, Stroke};
 use graphicgene_core::paint::{GradientKind, Paint};
@@ -109,6 +110,34 @@ impl Editor {
     #[wasm_bindgen(getter)]
     pub fn height(&self) -> u32 {
         self.pixmap.height()
+    }
+
+    /// Start dragging a ruler guide: `index` an existing one, or -1 for a
+    /// new one along `axis` ("vertical" or "horizontal"), from a ruler. The
+    /// pointer's moves go through `pointerMove`; `endGuide` finishes it.
+    #[wasm_bindgen(js_name = beginGuide)]
+    pub fn begin_guide(&mut self, axis: &str, index: i32, x: f64, y: f64) -> Result<bool, JsError> {
+        let axis = match axis {
+            "vertical" => GuideAxis::Vertical,
+            "horizontal" => GuideAxis::Horizontal,
+            _ => return Err(JsError::new("axis is vertical or horizontal")),
+        };
+        let index = usize::try_from(index).ok();
+        let point = self.point(x, y);
+        self.session.begin_guide(axis, index, point).map_err(to_js)
+    }
+
+    /// Finish a guide drag — with `remove`, dropped back on a ruler — as one
+    /// undo step.
+    #[wasm_bindgen(js_name = endGuide)]
+    pub fn end_guide(&mut self, remove: bool) -> Result<(), JsError> {
+        self.session.end_guide(remove).map_err(to_js)
+    }
+
+    /// Snap to a grid of `spacing` document units; 0 turns it off.
+    #[wasm_bindgen(js_name = setGridSnap)]
+    pub fn set_grid_snap(&mut self, spacing: f64) {
+        self.session.set_grid_snap((spacing > 0.0).then_some(spacing));
     }
 
     /// Resize the artboard, one undo step; false if it is that size already.
@@ -1272,6 +1301,19 @@ fn overlay_json(overlay: &Overlay, to_screen: Affine, artboard: Size) -> Value {
             "height": artboard.height,
         },
     });
+    // Each guide where it crosses the screen: an x for a vertical one, a y
+    // for a horizontal one.
+    value["rulers"] = json!(overlay
+        .rulers
+        .iter()
+        .map(|g| {
+            let on_screen = to_screen * Point::new(g.at, g.at);
+            match g.axis {
+                GuideAxis::Vertical => json!({"axis": "vertical", "at": on_screen.x}),
+                GuideAxis::Horizontal => json!({"axis": "horizontal", "at": on_screen.y}),
+            }
+        })
+        .collect::<Vec<_>>());
     if let Some(g) = &overlay.gradient {
         value["gradient"] = json!({
             "start": point(g.start),

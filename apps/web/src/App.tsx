@@ -16,6 +16,8 @@ import { StatusBar, type ViewActions } from "@/StatusBar";
 import { ToolDock } from "@/ToolDock";
 import { useEditor } from "@/useEditor";
 import { useKeymap } from "@/useKeymap";
+import { GRID } from "@/rulers";
+import { useViewPrefs } from "@/useViewPrefs";
 
 /**
  * The artboard for a brand-new document. After that the size belongs to the
@@ -355,7 +357,12 @@ export function App() {
     { key, shift: true, repeat: true, run: () => nudge(x * NUDGE_LARGE, y * NUDGE_LARGE) },
   ]);
 
-  // The view: per-viewer state that the core keeps, like the selection.
+  // The view: per-viewer state that the core keeps, like the selection —
+  // and rulers and the grid, which the page keeps between visits.
+  const view = useViewPrefs();
+  useEffect(() => {
+    run((editor) => editor.setGridSnap(view.prefs.gridSnap ? GRID : 0));
+  }, [run, view.prefs.gridSnap, ready]);
   const viewActions: ViewActions = {
     zoomIn: () => run((editor) => editor.zoomIn()),
     zoomOut: () => run((editor) => editor.zoomOut()),
@@ -365,6 +372,12 @@ export function App() {
     toggleSnapping: () => run((editor) => editor.setSnapping(!editor.snapping)),
     outline: core?.outline ?? false,
     toggleOutline: () => run((editor) => editor.setOutline(!editor.outline)),
+    rulers: view.prefs.rulers,
+    toggleRulers: () => view.toggle("rulers"),
+    grid: view.prefs.grid,
+    toggleGrid: () => view.toggle("grid"),
+    gridSnap: view.prefs.gridSnap,
+    toggleGridSnap: () => view.toggle("gridSnap"),
   };
 
   useShortcuts(
@@ -428,6 +441,10 @@ export function App() {
       { code: "Digit1", shift: true, run: viewActions.zoomToFit },
       // Illustrator's Smart Guides toggle.
       { key: "u", mod: true, run: viewActions.toggleSnapping },
+      { key: "r", shift: true, keymap: "default", run: viewActions.toggleRulers },
+      { key: "r", mod: true, keymap: "illustrator", run: viewActions.toggleRulers },
+      { code: "Quote", mod: true, run: viewActions.toggleGrid },
+      { code: "Quote", mod: true, shift: true, run: viewActions.toggleGridSnap },
       { key: "o", mod: true, run: open },
       { key: "e", mod: true, shift: true, run: exportSvg },
       ...arrows,
@@ -482,6 +499,7 @@ export function App() {
               run={run}
               tool={tool}
               nextFill={nextFill}
+              view={view.prefs}
             />
             <ToolDock
               tool={tool}

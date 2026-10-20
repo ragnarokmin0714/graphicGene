@@ -1191,6 +1191,71 @@ try {
   await key("z", { ctrlKey: true });
   check(value("Artboard width") === "800", "each change one undo step");
 
+  section("Rulers and guides");
+  await key("Escape");
+  const ruler = (axis) => surface().querySelector(`[data-ruler="${axis}"]`);
+  const guideLines = () => [...surface().querySelectorAll("[data-guide]")];
+  /** Each guide as "h 200" or "v 120", in artboard units. */
+  const guideAt = () =>
+    guideLines().map((g) => {
+      const horizontal = g.dataset.guide === "horizontal";
+      const at = Number(g.getAttribute(horizontal ? "y1" : "x1"));
+      const [x, y] = fromScreen(at, at);
+      return `${horizontal ? "h" : "v"} ${Math.round((horizontal ? y : x) * 10) / 10}`;
+    });
+  check(!ruler("horizontal"), "no rulers to begin with");
+  await key("R", { shiftKey: true });
+  check(!!ruler("horizontal") && !!ruler("vertical"), "Shift+R shows the rulers");
+  check(ruler("horizontal").textContent.includes("100"), "numbered in artboard units");
+  // Out of the top ruler, down onto the artboard.
+  await act(async () =>
+    ruler("horizontal").dispatchEvent(
+      new window.PointerEvent("pointerdown", { bubbles: true, clientX: 300, clientY: 10, button: 0, pointerId: 1 }),
+    ),
+  );
+  await pointer("pointermove", 300, 100);
+  await pointer("pointermove", 300, 200);
+  await pointer("pointerup", 300, 200);
+  check(guideAt().join() === "h 200", `a guide pulled out of the top ruler (${guideAt()})`);
+  await key("r");
+  // Nearer the guide than any layer's edge: those are snapped to as well.
+  await drag([50, 202], [150, 300]);
+  check(frame()?.split(" ")[0] === "50,200", `a new rectangle catches on the guide (${frame()})`);
+  await key("z", { ctrlKey: true });
+  await key("v");
+  await key("Escape");
+  await drag([400, 200], [400, 250]);
+  check(guideAt().join() === "h 250", `and the guide drags (${guideAt()})`);
+  await key("z", { ctrlKey: true });
+  check(guideAt().join() === "h 200", "one undo step");
+  await pointer("pointerdown", 400, 200);
+  await pointer("pointermove", 400, 100);
+  await pointerAt("pointermove", ...toScreen(400, 0).map((v, i) => (i ? 5 : v)));
+  await pointerAt("pointerup", ...toScreen(400, 0).map((v, i) => (i ? 5 : v)));
+  check(guideLines().length === 0, "dropped back on the ruler, it goes");
+  await key("z", { ctrlKey: true });
+  check(guideLines().length === 1, "and undo brings it back");
+  await key("z", { ctrlKey: true });
+  check(guideLines().length === 0, "as undo takes the first pull back");
+  await key("R", { shiftKey: true });
+  check(!ruler("horizontal"), "Shift+R hides the rulers again");
+
+  section("Grid");
+  check(!surface().querySelector('[data-testid="grid"]'), "no grid to begin with");
+  await key("'", { code: "Quote", ctrlKey: true });
+  check(!!surface().querySelector('[data-testid="grid"]'), "Ctrl+' shows the grid");
+  await key("'", { code: "Quote", ctrlKey: true, shiftKey: true });
+  // Only the grid: the layers on the artboard have edges to catch on too.
+  await key("u", { ctrlKey: true });
+  await key("r");
+  await drag([53, 47], [138, 121]);
+  check(frame() === "50,50 140,50 140,120 50,120", `with Ctrl+Shift+', drawing catches on the grid (${frame()})`);
+  await key("z", { ctrlKey: true });
+  await key("u", { ctrlKey: true });
+  await key("'", { code: "Quote", ctrlKey: true, shiftKey: true });
+  await key("'", { code: "Quote", ctrlKey: true });
+  check(!surface().querySelector('[data-testid="grid"]'), "and hides again");
+
   section("Files");
   // Radix opens a menu on pointerdown, not on click.
   const exportAs = async (label) => {

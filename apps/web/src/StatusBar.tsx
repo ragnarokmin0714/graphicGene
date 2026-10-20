@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { type Keymap, MOD, SHIFT } from "@/shortcuts";
 
-/** The view: zoom, snapping and outlines — per-viewer settings the core keeps, never saved. */
+/** The view: zoom, snapping, outlines, rulers and the grid — per-viewer settings, never saved. */
 export type ViewActions = {
   zoomIn: () => void;
   zoomOut: () => void;
@@ -21,6 +21,12 @@ export type ViewActions = {
   toggleSnapping: () => void;
   outline: boolean;
   toggleOutline: () => void;
+  rulers: boolean;
+  toggleRulers: () => void;
+  grid: boolean;
+  toggleGrid: () => void;
+  gridSnap: boolean;
+  toggleGridSnap: () => void;
 };
 
 type Props = {
@@ -116,6 +122,19 @@ function ViewMenu({ zoom, actions, keymap }: { zoom: number; actions: ViewAction
         <DropdownMenuCheckboxItem checked={actions.snapping} onCheckedChange={actions.toggleSnapping}>
           Snap to layers
           <DropdownMenuShortcut>{MOD} U</DropdownMenuShortcut>
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem checked={actions.gridSnap} onCheckedChange={actions.toggleGridSnap}>
+          Snap to grid
+          <DropdownMenuShortcut>{MOD} {SHIFT} '</DropdownMenuShortcut>
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={actions.rulers} onCheckedChange={actions.toggleRulers}>
+          Rulers
+          <DropdownMenuShortcut>{illustrator ? `${MOD} R` : `${SHIFT} R`}</DropdownMenuShortcut>
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem checked={actions.grid} onCheckedChange={actions.toggleGrid}>
+          Grid
+          <DropdownMenuShortcut>{MOD} '</DropdownMenuShortcut>
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem checked={actions.outline} onCheckedChange={actions.toggleOutline}>
           Outlines

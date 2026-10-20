@@ -115,8 +115,8 @@ what it needs and what it builds on; none is started.
 |---|---|
 | ~~Artboard size~~ | **Done 2026-10-20.** `Command::SetArtboard`, one undo step; with nothing selected the properties panel shows the size, typed or scrubbed, and presets (A4, Letter, HD, social posts, phone, desktop). The whole canvas is redrawn: rare enough not to bother with damage. |
 | Several artboards | More than one per document, each exported on its own. Not started: the artboard is one `Size` on the document today, and several means artboards becoming nodes or a list beside the tree — a format change to decide on its own. |
-| Rulers and guides | Rulers along the canvas edges; drag a guide out of one; layers snap to guides through `core::snap`. |
-| Grid | A grid shown under the artwork, with snapping to it as a switch. |
+| ~~Rulers and guides~~ | **Done 2026-10-20.** `Shift R` (`Ctrl R` in Illustrator's keys) shows rulers along the top and left, in document units through the view (`rulers.ts`: steps of 1, 2 or 5 × 10ⁿ, at least 60 px between labels). A press on a ruler starts a guide (`Session::begin_guide`); a guide is dragged by itself with Select or Direct select, and dropped back on a ruler it goes — one undo step each. Guides are document state (`Document::guides`, saved), drawn only by the overlay, and `core::snap` catches on them as lines across the whole page, under the same switch as layers. |
+| ~~Grid~~ | **Done 2026-10-20.** `Ctrl '` draws a grid over the artboard — every 10 units, stronger every 100, the fine lines dropped below 6 px — as two CSS gradients, costing the canvas nothing. `Ctrl Shift '` snaps moves and new shapes to it (`SnapTo::grid`, the nearest of a grid line and a layer's edge wins). Both, and the rulers, are per viewer in localStorage. |
 
 **Appearance**
 

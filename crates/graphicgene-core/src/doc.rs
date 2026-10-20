@@ -29,6 +29,9 @@ pub struct Document {
     /// Files from before it was recorded were all drawn on the default.
     #[serde(default = "default_artboard")]
     artboard: Size,
+    /// Ruler guides. They draw nothing, so changing them redraws nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    guides: Vec<crate::guides::Guideline>,
     /// Not saved: a document fresh from a file has changed "everything".
     #[serde(skip, default = "Changes::everything")]
     changes: Changes,
@@ -77,6 +80,7 @@ impl Document {
             nodes,
             root,
             artboard: DEFAULT_ARTBOARD,
+            guides: Vec::new(),
             changes: Changes::everything(),
             structure_version: 0,
         }
@@ -92,6 +96,14 @@ impl Document {
 
     pub fn artboard(&self) -> Size {
         self.artboard
+    }
+
+    pub fn guides(&self) -> &[crate::guides::Guideline] {
+        &self.guides
+    }
+
+    pub(crate) fn guides_mut(&mut self) -> &mut Vec<crate::guides::Guideline> {
+        &mut self.guides
     }
 
     /// A new artboard size. Rare enough that everything is redrawn.

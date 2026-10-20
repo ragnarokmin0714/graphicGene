@@ -45,7 +45,8 @@ use crate::pen::PenSession;
 use crate::project::Project;
 use crate::properties::{self, Properties, Property, PropertyEdit};
 use crate::selection::Selection;
-use crate::snap::Guide;
+use crate::guides::{GuideAxis, Guideline};
+use crate::snap::{Guide, SnapTo};
 
 use text::TextEdit;
 pub use text::TextView;
@@ -154,6 +155,8 @@ pub struct Overlay {
     pub text: Option<TextView>,
     /// The one selected shape's gradient, to drag its ends on the canvas.
     pub gradient: Option<GradientHandles>,
+    /// The document's ruler guides, the one being dragged included.
+    pub rulers: Vec<Guideline>,
 }
 
 /// Where a gradient's ends are on the page.
@@ -202,6 +205,8 @@ pub struct Session {
     generation: u64,
     /// Snapping is on unless this is set; a viewer's choice, not saved.
     snapping_off: bool,
+    /// Snap to a grid of this spacing; a viewer's choice, not saved.
+    grid_snap: Option<f64>,
     /// How near counts as snapping, in document units: the last pointer
     /// event's pick distance, which follows the zoom.
     snap_tolerance: f64,
@@ -590,7 +595,7 @@ impl Session {
             &self.selection,
             kind,
             point,
-            self.snapping(),
+            self.snap_to(),
         )?;
         Ok(self.gesture.is_some())
     }
@@ -599,7 +604,10 @@ impl Session {
     pub fn begin_create(&mut self, shape: ShapeKind, fill: LinearRgba, point: Point) -> Result<()> {
         self.cancel_gesture()?;
         self.cancel_property()?;
-        let snap = (self.snapping() && !self.snap_held_off).then_some(self.snap_tolerance);
+        let snap = self
+            .snap_to()
+            .filter(|_| !self.snap_held_off)
+            .map(|to| (to, self.snap_tolerance));
         let gesture = Gesture::create(
             &mut self.document,
             &mut self.selection,
@@ -1367,6 +1375,7 @@ impl Session {
             path: None,
             text: None,
             gradient: self.gradient_handles()?,
+            rulers: self.document.guides().to_vec(),
         })
     }
 
@@ -1416,6 +1425,52 @@ impl Session {
     /// Whether moving and drawing snap to other layers and the artboard.
     pub fn snapping(&self) -> bool {
         !self.snapping_off
+    }
+
+    /// Snap to a grid of `spacing` document units, or not with `None`.
+    pub fn set_grid_snap(&mut self, spacing: Option<f64>) {
+        self.grid_snap = spacing.filter(|s| s.is_finite() && *s > 0.0);
+    }
+
+    pub fn grid_snap(&self) -> Option<f64> {
+        self.grid_snap
+    }
+
+    /// What drags snap to now; `None` for nothing at all.
+    fn snap_to(&self) -> Option<SnapTo> {
+        let to = SnapTo {
+            layers: self.snapping(),
+            grid: self.grid_snap,
+        };
+        (to.layers || to.grid.is_some()).then_some(to)
+    }
+
+    // ---- Ruler guides ---------------------------------------------------------------
+    //
+    // The rulers are the page's, so a guide drag starts there rather than
+    // through `pointer_down`: a press on a ruler, or on a guide, which the
+    // page finds as it finds handles. Its moves go through `pointer_move`
+    // like any drag; `end_guide` finishes it, removing the guide when the
+    // page saw it dropped back on a ruler.
+
+    /// Start dragging the guide at `index`, or a new one along `axis`.
+    pub fn begin_guide(&mut self, axis: GuideAxis, index: Option<usize>, point: Point) -> Result<bool> {
+        self.pointer_cancel()?;
+        self.cancel_property()?;
+        self.gesture = Gesture::guideline(&mut self.document, axis, index, point)?;
+        if self.gesture.is_some() {
+            self.route = Some(tools::Route::Gesture);
+        }
+        Ok(self.gesture.is_some())
+    }
+
+    /// Finish a guide drag: one undo step, removing it with `remove`.
+    pub fn end_guide(&mut self, remove: bool) -> Result<()> {
+        self.route = None;
+        if let Some(gesture) = self.gesture.take() {
+            gesture.commit_guideline(&mut self.document, &mut self.journal, remove)?;
+        }
+        Ok(())
     }
 
     pub fn set_snapping(&mut self, on: bool) {

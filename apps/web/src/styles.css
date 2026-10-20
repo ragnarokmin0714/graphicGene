@@ -66,6 +66,10 @@
   /* The canvas surround is deliberately not --background: artwork must be
      judged against a neutral field, not against the UI's own tint. */
   --canvas-backdrop: oklch(0.94 0 0);
+
+  /* Grid lines over the artboard: faint, the major ones a little less so. */
+  --grid-minor: rgb(0 0 0 / 0.06);
+  --grid-major: rgb(0 0 0 / 0.14);
 }
 
 .dark {
@@ -94,6 +98,9 @@
   --float-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -8px rgb(0 0 0 / 0.6);
 
   --canvas-backdrop: oklch(0.135 0 0);
+
+  --grid-minor: rgb(255 255 255 / 0.06);
+  --grid-major: rgb(255 255 255 / 0.14);
 }
 
 @theme inline {

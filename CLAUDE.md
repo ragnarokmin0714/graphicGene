@@ -284,7 +284,9 @@ Theme is a per-viewer preference, not document state: `useTheme.ts` keeps it
 in React and localStorage, and an inline script in `index.html` applies it
 before first paint. Keep the two in sync. So is the keymap — graphicgene's
 own or Illustrator's (`useKeymap.ts`); a shortcut names a keymap only where
-the two disagree. Keyboard shortcuts go through
+the two disagree. So are rulers, the grid and snapping to it
+(`useViewPrefs.ts`); the guides themselves are document state, in the core,
+and the grid's spacing reaches the core only as `setGridSnap`. Keyboard shortcuts go through
 `useShortcuts` in `shortcuts.ts`, which matches a key an input method has
 turned into something else ("Process", a Zhuyin symbol) by its place on the
 keyboard, and already skips text fields and keys a
@@ -413,6 +415,8 @@ editing points by hand drops the recipe (`SetPath`; undo restores it). An
 older build refuses a 4 rather than edit the path and leave a recipe that no
 longer describes it. A plain path that is an axis-aligned rectangle is read
 as one (`Primitive::infer`), so older rectangles take corner radii too.
+Version 4 also carries ruler guides (`Document::guides`, `guides.rs`),
+written only when there are any.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,
@@ -436,7 +440,7 @@ The core modules in the order data flows: `doc` (arena + change log),
 `command` (journal), `session` (the rules), then what the session drives —
 `selection`, `hit`, `gesture`, `anchors`, `pen`, `path_edit`, `properties`,
 `layers`, `align`, `snap`, `appearance`, `clipboard`, `shape` (recipes),
-`pencil` (smoothing) — then `fonts` and `text`, and the outputs: `layout`,
+`pencil` (smoothing), `guides` — then `fonts` and `text`, and the outputs: `layout`,
 `svg`, `project`. `testing` (behind a feature, for tests only) builds a font
 in code.
 

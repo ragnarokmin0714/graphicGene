@@ -189,7 +189,9 @@ export type Overlay = {
   marquee: readonly [number, number, number, number] | null;
   /** Something selected is locked: its frame shows, but it has no handles. */
   locked: boolean;
-  gesture: "move" | "scale" | "rotate" | "create" | "marquee" | "gradient" | null;
+  gesture: "move" | "scale" | "rotate" | "create" | "marquee" | "gradient" | "guide" | null;
+  /** The ruler guides: an x for a vertical one, a y for a horizontal one, in screen pixels. Index is position. */
+  rulers: readonly { axis: GuideAxis; at: number }[];
   /** The one selected shape's gradient ends, in screen pixels, to drag on the canvas. */
   gradient?: { start: Point; end: Point; radial: boolean };
   pen?: PenOverlay;
@@ -200,6 +202,9 @@ export type Overlay = {
   /** Lines the drag in progress snapped to, x0, y0, x1, y1 in screen pixels. */
   guides: readonly (readonly [number, number, number, number])[];
 };
+
+/** Which way a ruler guide runs: a vertical one comes out of the left ruler. */
+export type GuideAxis = "vertical" | "horizontal";
 
 /** What the pointer does on the canvas. Session state, kept in the core. */
 export type Tool =
@@ -749,6 +754,21 @@ export class EditorHandle {
 
   get height(): number {
     return this.inner.height;
+  }
+
+  /** Start dragging the guide at `index`, or a new one along `axis` from a ruler. Moves go through `pointerMove`. */
+  beginGuide(axis: GuideAxis, index: number | null, at: Point): boolean {
+    return this.inner.beginGuide(axis, index ?? -1, at[0], at[1]);
+  }
+
+  /** Finish a guide drag, removing the guide if it was dropped back on a ruler: one undo step. */
+  endGuide(remove: boolean): void {
+    this.inner.endGuide(remove);
+  }
+
+  /** Snap moves and new shapes to a grid of `spacing` units; 0 turns it off. */
+  setGridSnap(spacing: number): void {
+    this.inner.setGridSnap(spacing);
   }
 
   /** Resize the artboard: one undo step; false if it is that size already. */

@@ -89,6 +89,10 @@ pub enum Command {
     SetArtboard {
         size: Size,
     },
+    /// All the ruler guides at once.
+    SetGuides {
+        guides: Vec<crate::guides::Guideline>,
+    },
     /// Several commands as one undo step — a drag that moves five nodes, or a
     /// delete of the whole selection. All or nothing: if one fails, the ones
     /// already applied are rolled back.
@@ -221,6 +225,11 @@ impl Command {
                 }
             }
 
+            Command::SetGuides { guides } => {
+                let previous = std::mem::replace(doc.guides_mut(), guides.clone());
+                Ok(Command::SetGuides { guides: previous })
+            }
+
             Command::SetArtboard { size } => {
                 let previous = doc.artboard();
                 doc.set_artboard(*size);
@@ -307,7 +316,7 @@ impl Command {
             | Command::SetText { id, .. }
             | Command::SetTextStyle { id, .. } => Some(*id),
             Command::Batch(commands) => commands.first().and_then(Command::target),
-            Command::SetArtboard { .. } => None,
+            Command::SetArtboard { .. } | Command::SetGuides { .. } => None,
         }
     }
 }

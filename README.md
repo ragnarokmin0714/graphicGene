@@ -36,7 +36,9 @@ them.
 | Shortcuts | graphicgene's own, close to Figma's, or Illustrator's — pick in the menu behind the theme button. They differ only where noted below |
 | Text | Click to type; double-click text or press `Enter` to edit it; `Esc` or a click away to finish. Fonts load as the text needs them |
 | Drag with a shape tool | Draw it — `Shift` for equal sides, `Alt` from the centre |
-| Snapping | Moving and drawing catch on other layers' and the artboard's edges and centres, with a red guide; hold `Ctrl/⌘` to skip it for one drag, `Ctrl/⌘ U` or the zoom menu to turn it off |
+| Snapping | Moving and drawing catch on other layers' and the artboard's edges and centres, and on ruler guides, with a red guide; hold `Ctrl/⌘` to skip it for one drag, `Ctrl/⌘ U` or the zoom menu to turn it off |
+| `Shift R` (`Ctrl/⌘ R` in Illustrator's) | Rulers. Drag out of the top ruler for a horizontal guide, out of the left one for a vertical; drag a guide to move it, back onto a ruler to remove it. Guides are saved with the document |
+| `Ctrl/⌘ '`, `Ctrl/⌘ Shift '` | Show the grid (every 10 px, stronger every 100); snap moving and drawing to it. Rulers and the grid are your view, not the document's |
 | Pen | Click for a corner, drag for a curve; click the first point to close, `Enter` to finish |
 | Direct select | Click a shape — inside a group too — to edit its points: drag a point straight away, or the shape by its outline or inside |
 | Eyedropper | Click a layer: the selection takes its fill and stroke |
