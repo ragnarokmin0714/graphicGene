@@ -493,7 +493,8 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
   }, [run]);
 
   const line = text.size * text.lineHeight;
-  const slack = text.size * 2;
+  // A fixed-width box wraps where the core wraps: no room to spare beside it.
+  const slack = text.wrap === null ? text.size * 2 : 0;
   const shift = text.align === "left" ? 0 : text.align === "center" ? -slack / 2 : -slack;
   return (
     <textarea
@@ -502,10 +503,10 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
       defaultValue={text.content}
       spellCheck={false}
       autoComplete="off"
-      className="caret-primary selection:bg-primary/25 absolute top-0 left-0 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 whitespace-pre text-transparent outline-none"
+      className={`caret-primary selection:bg-primary/25 absolute top-0 left-0 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent outline-none ${text.wrap === null ? "whitespace-pre" : "whitespace-pre-wrap break-words"}`}
       // Geometry from the core, so inline: the text box's place on screen.
       style={{
-        width: text.width + slack,
+        width: (text.wrap ?? text.width) + slack,
         height: text.height + line,
         transform: `matrix(${text.matrix.join(",")}) translateX(${shift}px)`,
         transformOrigin: "0 0",

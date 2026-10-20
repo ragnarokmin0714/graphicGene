@@ -213,6 +213,9 @@ pub struct Session {
     /// Bumped when pictures may have come in without pixels; see
     /// `images_version`.
     images_version: u64,
+    /// The text tool's press on empty space, where the pointer is now, and
+    /// the colour the text will take: a text box being drawn.
+    text_box: Option<(Point, Point, LinearRgba)>,
     /// Snapping is on unless this is set; a viewer's choice, not saved.
     snapping_off: bool,
     /// Snap to a grid of this spacing; a viewer's choice, not saved.
@@ -1540,7 +1543,11 @@ impl Session {
             frame,
             outlines,
             hover,
-            marquee: self.gesture.as_ref().and_then(Gesture::marquee_rect),
+            marquee: self
+                .gesture
+                .as_ref()
+                .and_then(Gesture::marquee_rect)
+                .or_else(|| self.text_box.map(|(a, b, _)| Rect::from_points(a, b))),
             locked: self.selection_locked()?,
             gesture: self.gesture.as_ref().map(Gesture::label),
             guides: self.gesture.as_ref().map_or([None; 2], Gesture::guides),

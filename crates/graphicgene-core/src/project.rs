@@ -40,7 +40,10 @@ use crate::error::{CoreError, Result};
 ///   colour — and a text's weight, the user's own fonts, kept in the
 ///   document's `fonts`, and text on a path, its `curve` (v0.9). An older build refuses a 7
 ///   rather than set it all in one style and drop the spans on saving.
-pub const FORMAT_VERSION: u32 = 7;
+/// - 8: text boxes of a fixed width, their lines wrapping (v0.10). An
+///   older build refuses an 8 rather than set such text on one long line
+///   and drop the width on saving.
+pub const FORMAT_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {

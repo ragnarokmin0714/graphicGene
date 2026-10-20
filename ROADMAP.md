@@ -164,7 +164,7 @@ proposal).
 | Item | What it needs |
 |---|---|
 | ~~Pathfinder~~ | **Done 2026-10-20** (branch `feat/everyday-editing`). Unite, Minus front, Intersect, Exclude, as Illustrator's, from the properties panel with two shapes or more. `linesweeper` does the geometry on kurbo's curves, so results keep their curves; evaluated against textbook areas (within 0.01%, kurbo's circle being the difference) and 2.7 ms for two 400-curve shapes. Each shape is settled first — open paths closed, even-odd made into plain contours. In the main module it cost 64 KB gzipped, so it is `graphicgene-pathfinder`, a module fetched on first use (115 KB gzipped, `opt-level = "z"`), with the rules in the core's `boolean.rs`. One undo step; the result takes the top shape's look (the back one's for Minus front) and place. |
-| Text that wraps | A text box of a fixed width, its lines broken to fit. |
+| ~~Text that wraps~~ | **Done 2026-10-20.** `TextNode::width`: lines break greedily to fit — after spaces, which hang past the edge, and either side of a CJK character, never before closing punctuation such as ，。」; a word wider than the box breaks inside it. Dragging with the text tool draws a box of that width (Illustrator's area type), a click still makes text that grows; the Text section switches between *Auto width* and *Fixed width* and sets the width. The text field wraps at the same width while typing. Format 8. |
 
 ## Next — not scheduled
 
@@ -229,9 +229,11 @@ Known and deliberate, roughly in the order it will start to hurt.
     shaping — Arabic, Indic, Thai — come out wrong. A full shaper
     (rustybuzz, harfrust) replaces `shape_line`; it costs 200–300 KB of
     gzipped wasm, so it may want loading only when such text appears.
-12. **Text boxes only grow.** Lines break at newlines, never to a width.
-    Fixed-width boxes need wrapping in the layout pass (v0.10). Weights
-    came in v0.9.
+12. **Line breaking is simple.** Greedy, at spaces and around CJK
+    characters, with a short list of punctuation that may not start a line
+    — no hyphenation, no Unicode line-breaking algorithm. The text field
+    wraps by the browser's rules meanwhile, so its caret can stray from the
+    core's lines in a corner case.
 13. **The text field's caret follows the browser's font metrics.** The
     core uses the font's ascender and descender; a browser on some systems
     uses the OS/2 metrics instead, which can put the caret a pixel or two

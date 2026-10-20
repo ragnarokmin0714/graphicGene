@@ -77,6 +77,9 @@ pub(super) enum Route {
     /// A press that did all it does — started typing, or took colours:
     /// nothing to drag.
     Tap,
+    /// The text tool on empty space: a drag draws a text box of that
+    /// width, a click starts text that grows; see `pointer_up`.
+    TextBox,
 }
 
 impl Session {
@@ -119,12 +122,13 @@ impl Session {
             match hit::hit_test_deep(&self.document, point, at.hit_tolerance)? {
                 Some(id) if self.is_text(id)? => {
                     self.edit_text(id)?;
+                    Route::Tap
                 }
                 _ => {
-                    self.begin_text(point, color)?;
+                    self.text_box = Some((point, point, color));
+                    Route::TextBox
                 }
             }
-            Route::Tap
         } else if self.tool == Tool::Eyedropper {
             self.eyedrop(point, at.hit_tolerance)?;
             Route::Tap
@@ -187,6 +191,11 @@ impl Session {
             Some(Route::Path) => self.path_drag(point, modifiers)?,
             Some(Route::Gesture) => self.update_gesture(point, modifiers)?,
             Some(Route::Tap) => return Ok(false),
+            Some(Route::TextBox) => {
+                if let Some((_, end, _)) = &mut self.text_box {
+                    *end = point;
+                }
+            }
             None if self.tool == Tool::Pen => return Ok(self.pen_hover(point, at.pick_tolerance)),
             None if matches!(self.tool, Tool::Select | Tool::Direct) && self.mode().is_none() => {
                 return self.hover(point, at.hit_tolerance);
@@ -206,6 +215,20 @@ impl Session {
                 false
             }
             Some(Route::Gesture) => self.end_gesture()?.is_some(),
+            Some(Route::TextBox) => {
+                if let Some((start, end, color)) = self.text_box.take() {
+                    // Further than the pick distance across: a box to type
+                    // into, as wide as drawn. Less is a click.
+                    let wide = (end.x - start.x).abs();
+                    if wide > self.snap_tolerance.max(1.0) {
+                        let corner = Point::new(start.x.min(end.x), start.y.min(end.y));
+                        self.begin_text_box(corner, Some(wide), color)?;
+                    } else {
+                        self.begin_text_box(start, None, color)?;
+                    }
+                }
+                false
+            }
             Some(Route::Tap) | None => false,
         };
         // The pencil stays in hand: one stroke is rarely the drawing.
@@ -223,6 +246,7 @@ impl Session {
             Some(Route::Gesture) => {
                 self.cancel_gesture()?;
             }
+            Some(Route::TextBox) => self.text_box = None,
             Some(Route::Pen | Route::Tap) | None => {}
         }
         Ok(())

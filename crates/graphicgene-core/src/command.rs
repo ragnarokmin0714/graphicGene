@@ -97,6 +97,11 @@ pub enum Command {
         content: String,
         spans: Vec<TextSpan>,
     },
+    /// Give a text box a fixed width its lines break to, or let it grow.
+    SetTextWidth {
+        id: NodeId,
+        width: Option<f64>,
+    },
     /// Run a text along a curve, or set it straight again.
     SetTextCurve {
         id: NodeId,
@@ -320,6 +325,17 @@ impl Command {
                 })
             }
 
+            Command::SetTextWidth { id, width } => {
+                let NodeKind::Text(text) = &mut doc.get_mut(*id)?.kind else {
+                    return Err(CoreError::NotText(*id));
+                };
+                let previous = std::mem::replace(&mut text.width, *width);
+                Ok(Command::SetTextWidth {
+                    id: *id,
+                    width: previous,
+                })
+            }
+
             Command::SetTextCurve { id, curve } => {
                 let NodeKind::Text(text) = &mut doc.get_mut(*id)?.kind else {
                     return Err(CoreError::NotText(*id));
@@ -385,6 +401,7 @@ impl Command {
             | Command::SetShape { id, .. }
             | Command::SetText { id, .. }
             | Command::SetTextCurve { id, .. }
+            | Command::SetTextWidth { id, .. }
             | Command::SetTextStyle { id, .. } => Some(*id),
             Command::Batch(commands) => commands.first().and_then(Command::target),
             Command::SetArtboard { .. } | Command::SetGuides { .. } => None,

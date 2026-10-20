@@ -28,6 +28,7 @@ import {
   TextAlignEnd,
   TextAlignStart,
   UnfoldVertical,
+  WrapText,
 } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -305,6 +306,25 @@ function Sections({
             value={p.text.align}
             onSet={(textAlign) => onSet({ textAlign })}
           />
+          {/* Auto: the box grows with its longest line. Fixed: lines wrap to its width. */}
+          <div className="flex items-center gap-1.5">
+            <Segmented
+              label="Text box"
+              options={BOX_KINDS}
+              value={p.text.boxWidth === "mixed" ? "mixed" : p.text.boxWidth === null ? "auto" : "fixed"}
+              onSet={(kind) => onSet({ fixedWidth: kind === "fixed" })}
+            />
+            {typeof p.text.boxWidth === "number" && (
+              <NumberField
+                name="Box width"
+                label="W"
+                value={p.text.boxWidth}
+                min={1}
+                className="flex-1"
+                {...field((textWidth: number) => ({ textWidth }))}
+              />
+            )}
+          </div>
         </Section>
       )}
 
@@ -925,6 +945,11 @@ const TEXT_ALIGNS: readonly Option<TextAlign>[] = [
   { value: "left", label: "Align text left", icon: <TextAlignStart /> },
   { value: "center", label: "Centre text", icon: <TextAlignCenter /> },
   { value: "right", label: "Align text right", icon: <TextAlignEnd /> },
+];
+
+const BOX_KINDS: readonly Option<"auto" | "fixed">[] = [
+  { value: "auto", label: "Auto width", icon: <MoveHorizontal /> },
+  { value: "fixed", label: "Fixed width, lines wrap", icon: <WrapText /> },
 ];
 
 const FILL_KINDS: readonly Option<FillKind>[] = [

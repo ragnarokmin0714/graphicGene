@@ -49,6 +49,8 @@ pub struct TextView {
     pub style: TextStyle,
     /// The text box, in its own space.
     pub bounds: Rect,
+    /// The box's fixed width, for the field to wrap at the same place.
+    pub wrap: Option<f64>,
 }
 
 impl Session {
@@ -194,6 +196,17 @@ impl Session {
     /// the first family loaded. The node is drawn as it is typed but joins
     /// the journal only when committed with something in it.
     pub fn begin_text(&mut self, point: Point, fill: LinearRgba) -> Result<NodeId> {
+        self.begin_text_box(point, None, fill)
+    }
+
+    /// Start typing new text in a box `width` wide, its lines breaking to
+    /// fit — or, with `None`, growing with its longest line.
+    pub fn begin_text_box(
+        &mut self,
+        point: Point,
+        width: Option<f64>,
+        fill: LinearRgba,
+    ) -> Result<NodeId> {
         self.end_interaction()?;
         let style = TextStyle {
             family: self
@@ -203,7 +216,9 @@ impl Session {
                 .map_or_else(String::new, |f| (*f).to_owned()),
             ..TextStyle::default()
         };
-        let mut node = Node::text("Text", TextNode::new("", style, Some(fill)));
+        let mut text = TextNode::new("", style, Some(fill));
+        text.width = width;
+        let mut node = Node::text("Text", text);
         node.common.transform = Affine::translate(point.to_vec2());
         let root = self.document.root();
         let index = self.document.children_of(root)?.len();
@@ -390,6 +405,7 @@ impl Session {
             content: text.content.clone(),
             style: text.style.clone(),
             bounds: text.bounds(),
+            wrap: text.width.filter(|_| text.curve.is_none()),
         }))
     }
 

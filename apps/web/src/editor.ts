@@ -115,6 +115,8 @@ export type Properties = {
     weight: number | Mixed;
     lineHeight: number | Mixed;
     align: TextAlign | Mixed;
+    /** The boxes' fixed width; null when they grow with their text. */
+    boxWidth: number | null | Mixed;
   };
 };
 
@@ -127,6 +129,10 @@ export type PropertyChange =
   | { rotation: number }
   | { opacity: number }
   | { fontWeight: number }
+  /** A fixed width for the text boxes, lines wrapping; null lets them grow. */
+  | { textWidth: number | null }
+  /** Fix each box at the width it has now, or let it grow. */
+  | { fixedWidth: boolean }
   | { blendMode: BlendModeName }
   /** The same shadow on every selected layer, or none. */
   | { shadow: Shadow | null }
@@ -222,6 +228,8 @@ export type TextOverlay = {
   /** The text box, in its own units. */
   width: number;
   height: number;
+  /** A fixed-width box's width, which the field wraps at too; null when it grows. */
+  wrap: number | null;
 };
 
 /** What the overlay draws, in screen pixels. */

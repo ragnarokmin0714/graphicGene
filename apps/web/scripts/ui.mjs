@@ -1474,6 +1474,35 @@ try {
   check(keysFor("Rectangle") === "RM" && !localStorage.getItem("graphicgene:shortcuts"), "Reset all puts every key back");
   await key("Escape");
 
+  section("Text that wraps");
+  await key("Escape");
+  await key("Escape");
+  const beforeWrap = layerCount();
+  await key("t");
+  await drag([120, 440], [260, 470]);
+  await type("a few words that will not fit on one line");
+  await wait(50);
+  const wrapping = typing();
+  check(!!wrapping && wrapping.className.includes("whitespace-pre-wrap"), "a dragged box: the field wraps too");
+  await checkScreen("typing into a box that wraps");
+  await key("Escape");
+  check(layerCount() === beforeWrap + 1, "one text");
+  check(pressed("Fixed width, lines wrap") === "true", "the panel shows its width is fixed");
+  const lineCount = () => {
+    const [y0, , y1] = [corners()[0][1], 0, corners()[2][1]];
+    return Math.round((y1 - y0) / (24 * 1.2));
+  };
+  const wrapped = lineCount();
+  check(wrapped > 1, `its lines wrap (${wrapped})`);
+  await typeInto("Box width", "600");
+  check(lineCount() < wrapped, `a wider box, fewer lines (${lineCount()})`);
+  await press(button("Auto width"));
+  check(lineCount() === 1 && pressed("Auto width") === "true", "auto width: one line again");
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  check(layerCount() === beforeWrap, "and all of it undone");
+
   section("Pathfinder");
   await key("Escape");
   await key("Escape");
@@ -1598,7 +1627,7 @@ try {
 
   const project = await downloadProject();
   check(
-    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 7,
+    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 8,
     "the project downloads as versioned JSON",
   );
 
@@ -1751,7 +1780,7 @@ try {
     "saving suggests the project file's name",
   );
   check(
-    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 7,
+    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 8,
     "and sends the project as raw bytes",
   );
   check(status().includes("Saved graphicgene-project.json"), `the status bar says where it went (${status()})`);

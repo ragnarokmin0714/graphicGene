@@ -1573,6 +1573,7 @@ fn overlay_json(overlay: &Overlay, to_screen: Affine, artboard: Size) -> Value {
             "align": align_name(text.style.align),
             "width": text.bounds.width(),
             "height": text.bounds.height(),
+            "wrap": text.wrap,
         });
     }
     value
@@ -1672,6 +1673,7 @@ fn properties_json(p: &Properties) -> Value {
             "weight": shared(text.weight, |w| json!(w)),
             "lineHeight": shared(text.line_height, |h| json!(h)),
             "align": shared(text.align, |a| json!(align_name(a))),
+            "boxWidth": shared(text.width, |w| json!(w)),
         });
     }
     out
@@ -1782,6 +1784,13 @@ fn parse_property(change: &str) -> Result<Property, JsError> {
         ),
         "fontSize" => Property::FontSize(number()?),
         "fontWeight" => Property::FontWeight(number()? as u16),
+        "textWidth" if value.is_null() => Property::TextWidth(None),
+        "textWidth" => Property::TextWidth(Some(number()?)),
+        "fixedWidth" => Property::FixedWidth(
+            value
+                .as_bool()
+                .ok_or_else(|| invalid("expected true or false"))?,
+        ),
         "lineHeight" => Property::LineHeight(number()?),
         "textAlign" => Property::TextAlign(match value.as_str() {
             Some("left") => TextAlign::Left,

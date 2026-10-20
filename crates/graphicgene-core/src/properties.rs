@@ -110,6 +110,8 @@ pub struct TextProperties {
     pub weight: Shared<u16>,
     pub line_height: Shared<f64>,
     pub align: Shared<TextAlign>,
+    /// The boxes' fixed width, `Same(None)` when they grow with their text.
+    pub width: Shared<Option<f64>>,
 }
 
 /// What a fill can be made, in the panel's terms.
@@ -185,6 +187,11 @@ pub enum Property {
     FontSize(f64),
     /// 100 to 900: 400 regular, 700 bold.
     FontWeight(u16),
+    /// A fixed width for text boxes, lines breaking to fit; `None` lets
+    /// them grow with their longest line again.
+    TextWidth(Option<f64>),
+    /// Fix each text box at the width it has now, or let it grow.
+    FixedWidth(bool),
     /// A multiple of the font size.
     LineHeight(f64),
     TextAlign(TextAlign),
@@ -279,6 +286,7 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         .unwrap_or(Shared::Same(texts[0].style.weight)),
         line_height: Shared::of(texts.iter().map(|t| t.style.line_height)).expect("some text"),
         align: Shared::of(texts.iter().map(|t| t.style.align)).expect("some text"),
+        width: Shared::of(texts.iter().map(|t| t.width)).expect("some text"),
     });
     Ok(Some(Properties {
         count: ids.len(),
@@ -344,6 +352,7 @@ enum Look {
         fill: Option<Paint>,
         style: TextStyle,
         spans: Vec<TextSpan>,
+        width: Option<f64>,
     },
 }
 
@@ -362,6 +371,7 @@ impl Look {
                 fill: t.fill.clone(),
                 style: t.style.clone(),
                 spans: t.spans.clone(),
+                width: t.width,
             },
         }
     }
@@ -449,7 +459,18 @@ impl PropertyEdit {
                         });
                     }
                 }
-                (NodeKind::Text(t), Look::Text { fill, style, spans }) => {
+                (
+                    NodeKind::Text(t),
+                    Look::Text {
+                        fill,
+                        style,
+                        spans,
+                        width,
+                    },
+                ) => {
+                    if t.width != *width {
+                        commands.push(Command::SetTextWidth { id, width: t.width });
+                    }
                     if t.fill != *fill {
                         let fill = t.fill.clone();
                         commands.push(Command::SetFill { id, fill });
@@ -504,7 +525,16 @@ impl PropertyEdit {
                     v.path.clone_from(path);
                     v.primitive.clone_from(primitive);
                 }
-                (NodeKind::Text(t), Look::Text { fill, style, spans }) => {
+                (
+                    NodeKind::Text(t),
+                    Look::Text {
+                        fill,
+                        style,
+                        spans,
+                        width,
+                    },
+                ) => {
+                    t.width = *width;
                     t.fill.clone_from(fill);
                     t.style.clone_from(style);
                     t.spans.clone_from(spans);
@@ -682,6 +712,19 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
                 t.clear_overrides(&SpanChange::Size(0.0));
             })?;
         }
+        Property::TextWidth(width) => {
+            let width = width.filter(|w| w.is_finite()).map(|w| w.max(1.0));
+            text(doc, ids, |t| {
+                if t.curve.is_none() {
+                    t.width = width;
+                }
+            })?;
+        }
+        Property::FixedWidth(fixed) => text(doc, ids, |t| {
+            if t.curve.is_none() {
+                t.width = fixed.then(|| t.bounds().width().max(1.0));
+            }
+        })?,
         Property::FontWeight(weight) => text(doc, ids, |t| {
             t.style.weight = weight.clamp(100, 900);
             t.clear_overrides(&SpanChange::Weight(0));

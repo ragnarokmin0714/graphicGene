@@ -448,7 +448,9 @@ browser decodes (at most 4096 px on the longer side, to spare wasm memory),
 the core draws, and after a load or a paste from another document
 `imagesVersion` moves and the page decodes the files again. An older build
 refuses a 5 rather than fill an even-odd shape's holes or meet a layer it
-does not know.
+does not know. Versions 6 to 8 (v0.8–v0.10) added blend modes, effects and
+clipping masks; text spans, weights, the user's fonts and text on a path;
+and fixed-width text boxes — each documented at `FORMAT_VERSION`.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,
