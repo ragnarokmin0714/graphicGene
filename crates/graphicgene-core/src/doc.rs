@@ -356,8 +356,24 @@ impl Document {
         Ok(transform)
     }
 
-    /// Bounds of a subtree in document space.
+    /// The shape a clipping mask clips to: a clip group's topmost child,
+    /// when it is a shape. `None` for anything else.
+    pub fn clip_child(&self, id: NodeId) -> Option<NodeId> {
+        let node = self.nodes.get(id)?;
+        let NodeKind::Group(group) = &node.kind else {
+            return None;
+        };
+        let &top = group.children.last()?;
+        (node.common.clip && matches!(self.nodes.get(top)?.kind, NodeKind::Vector(_)))
+            .then_some(top)
+    }
+
+    /// Bounds of a subtree in document space. A clipping mask's are its
+    /// shape's: nothing shows outside it.
     pub fn world_bounds(&self, id: NodeId) -> Result<Bounds> {
+        if let Some(clip) = self.clip_child(id) {
+            return self.world_bounds(clip);
+        }
         let transform = self.world_transform(id)?;
         let node = self.get(id)?;
         let mut bounds = match node.local_bounds() {

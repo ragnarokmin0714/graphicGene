@@ -5,6 +5,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** Modifier labels as the user's platform prints them. */
 export const MOD = isMac ? "⌘" : "Ctrl";
 export const SHIFT = isMac ? "⇧" : "Shift";
+export const ALT = isMac ? "⌥" : "Alt";
 
 export type Shortcut = {
   /** `KeyboardEvent.key`, lower-cased. */
@@ -16,6 +17,8 @@ export type Shortcut = {
   code?: string;
   mod?: boolean;
   shift?: boolean;
+  /** Alt (Option on a Mac); without it, a shortcut never fires while Alt is held. */
+  alt?: boolean;
   /** Keep firing while the key is held. Defaults to true only for modified shortcuts. */
   repeat?: boolean;
   /** Only in this set of shortcuts; in every set when left out. */
@@ -81,7 +84,7 @@ export function useShortcuts(shortcuts: readonly Shortcut[], keymap: Keymap = "d
           (s.key === key || (s.code !== undefined && s.code === event.code)) &&
           !!s.mod === mod &&
           !!s.shift === event.shiftKey &&
-          !event.altKey,
+          !!s.alt === event.altKey,
       );
       if (!hit) return;
       event.preventDefault();

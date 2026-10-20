@@ -11,16 +11,17 @@
 //! they are now. Only a change to the tree's shape rebuilds it.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::doc::{Changes, Document};
 use graphicgene_core::error::Result;
 use graphicgene_core::geom::{
-    Affine, BezPath, Bounds, Rect, Shape, empty_bounds, is_empty_bounds, union,
+    Affine, BezPath, Bounds, Rect, Shape, Vec2, empty_bounds, is_empty_bounds, union,
 };
 use graphicgene_core::image::Bitmap;
-use graphicgene_core::node::{BlendMode, FillRule, Node, NodeId, NodeKind, Stroke};
+use graphicgene_core::node::{BlendMode, Effects, FillRule, Node, NodeId, NodeKind, Stroke};
 use graphicgene_core::paint::Paint;
 
 /// Antialiasing touches up to a pixel beyond a shape's edge — a *device*
@@ -74,6 +75,9 @@ pub struct Artboard {
 pub struct RenderScene {
     /// Back to front.
     pub items: Vec<RenderItem>,
+    /// Runs of `items` drawn into a buffer of their own and composited as
+    /// one, by where they start, outer before inner (see `RenderLayer`).
+    pub layers: Vec<RenderLayer>,
     /// What the canvas is cleared to before drawing — the backdrop around
     /// the artboard. `None` is transparent.
     pub background: Option<LinearRgba>,
@@ -85,6 +89,39 @@ pub struct RenderScene {
     pub outline: bool,
     /// Where each vector node's item is in `items`.
     index: HashMap<NodeId, usize>,
+    /// Where each layer's node is in `layers`.
+    layer_index: HashMap<NodeId, usize>,
+}
+
+/// A node drawn into a buffer of its own, then composited onto what is
+/// under it as one picture — what a group's opacity, blend mode, clipping
+/// mask and effects need, and a shape's effects. Its items are the run
+/// `items` of the scene's list, drawn with their opacity relative to it.
+///
+/// A node is a layer only when it needs to be (`isolates`): a plain group
+/// is no more than a transform, and its shapes draw straight onto the
+/// canvas, as they always have.
+#[derive(Debug, Clone)]
+pub struct RenderLayer {
+    pub node: NodeId,
+    pub items: Range<usize>,
+    pub opacity: f32,
+    pub blend_mode: BlendMode,
+    /// A clipping mask's shape, on the page.
+    pub clip: Option<ClipShape>,
+    pub effects: Effects,
+    /// Document-space bounds of everything the layer draws, effects
+    /// included, and no further than its clip.
+    pub bounds: Bounds,
+}
+
+/// The shape a clipping mask clips to.
+#[derive(Debug, Clone)]
+pub struct ClipShape {
+    pub path: BezPath,
+    /// The shape's own space to the document.
+    pub transform: Affine,
+    pub fill_rule: FillRule,
 }
 
 /// The part of the canvas an update invalidated.
@@ -110,23 +147,45 @@ impl RenderScene {
     /// Bring the scene up to date with `changes` and report what to redraw.
     ///
     /// Items are refreshed in place for each changed node and its subtree.
-    /// A change to the tree's shape — or a node appearing or disappearing —
-    /// changes the item list itself, so the scene is rebuilt and everything
-    /// redrawn; those are single events, never the per-frame path.
+    /// A change to the tree's shape — or a node appearing or disappearing,
+    /// or becoming a layer or ceasing to be one — changes the lists
+    /// themselves, so the scene is rebuilt and everything redrawn; those
+    /// are single events, never the per-frame path.
     pub fn update(&mut self, doc: &Document, changes: &Changes) -> Result<Damage> {
         if changes.everything || changes.structure {
             self.rebuild(doc)?;
             return Ok(Damage::Everything);
         }
         let mut region = empty_bounds();
-        for &id in &changes.nodes {
-            if !doc.contains(id) || !doc.is_attached(id) {
+        for &changed in &changes.nodes {
+            if !doc.contains(changed) || !doc.is_attached(changed) {
                 continue;
+            }
+            // A clipping mask's shape is drawn as its group's clip.
+            let mut id = changed;
+            if let Some(parent) = doc.get(id)?.common.parent
+                && clip_shape(doc, parent, Affine::IDENTITY)?.is_some()
+                && doc.children_of(parent)?.last() == Some(&id)
+            {
+                id = parent;
             }
             let (transform, opacity, visible) = ancestry(doc, id)?;
             if !self.refresh(doc, id, transform, opacity, visible, &mut region)? {
                 self.rebuild(doc)?;
                 return Ok(Damage::Everything);
+            }
+            // The layers around it may have grown or shrunk, and a shadow
+            // or a blur moves with what it is made from.
+            let mut cursor = doc.get(id)?.common.parent;
+            while let Some(ancestor) = cursor {
+                if let Some(&i) = self.layer_index.get(&ancestor) {
+                    let before = self.layers[i].bounds;
+                    self.layers[i].bounds = self.layer_bounds(i);
+                    if !self.layers[i].effects.is_none() {
+                        region = union(union(region, before), self.layers[i].bounds);
+                    }
+                }
+                cursor = doc.get(ancestor)?.common.parent;
             }
         }
         Ok(if is_empty_bounds(region) {
@@ -140,12 +199,15 @@ impl RenderScene {
         self.items
             .iter()
             .map(|i| i.bounds)
+            .chain(self.layers.iter().map(|l| l.bounds))
             .reduce(|a, b| a.union(b))
     }
 
     fn rebuild(&mut self, doc: &Document) -> Result<()> {
         self.items.clear();
         self.index.clear();
+        self.layers.clear();
+        self.layer_index.clear();
         let size = doc.artboard();
         self.artboard = Some(Artboard {
             rect: Rect::new(0.0, 0.0, size.width, size.height),
@@ -166,21 +228,51 @@ impl RenderScene {
             return Ok(());
         }
         let transform = parent_transform * node.common.transform;
-        let opacity = parent_opacity * node.common.opacity;
+        let layer = isolates(doc, id)?.then_some(self.layers.len());
+        let opacity = match layer {
+            Some(_) => {
+                self.layers.push(RenderLayer {
+                    node: id,
+                    items: self.items.len()..self.items.len(),
+                    opacity: parent_opacity * node.common.opacity,
+                    blend_mode: node.common.blend_mode,
+                    clip: clip_shape(doc, id, transform)?,
+                    effects: node.common.effects,
+                    bounds: empty_bounds(),
+                });
+                1.0
+            }
+            None => parent_opacity * node.common.opacity,
+        };
+        let blend = if layer.is_some() {
+            BlendMode::Normal
+        } else {
+            node.common.blend_mode
+        };
 
-        if let Some(item) = item(doc, id, node, transform, opacity) {
+        if let Some(item) = item(doc, id, node, transform, opacity, blend) {
             self.index.insert(id, self.items.len());
             self.items.push(item);
         }
-        for &child in doc.children_of(id)? {
+        for &child in drawn_children(doc, id)? {
             self.visit(doc, child, transform, opacity)?;
+        }
+        if let Some(i) = layer {
+            self.layers[i].items.end = self.items.len();
+            if self.layers[i].items.is_empty() {
+                // Nothing in it is drawn; nor is anything nested in it.
+                self.layers.truncate(i);
+            } else {
+                self.layers[i].bounds = self.layer_bounds(i);
+                self.layer_index.insert(id, i);
+            }
         }
         Ok(())
     }
 
     /// Recompute the items of `id`'s subtree, growing `region` by where each
-    /// one was and now is. Returns false if an item would have to appear or
-    /// disappear, which only a rebuild can do.
+    /// one was and now is. Returns false if an item or a layer would have
+    /// to appear or disappear, which only a rebuild can do.
     fn refresh(
         &mut self,
         doc: &Document,
@@ -194,10 +286,42 @@ impl RenderScene {
         // The same test `visit` applies, carried down the subtree.
         let visible = parent_visible && node.common.visible && node.common.opacity > 0.0;
         let transform = parent_transform * node.common.transform;
-        let opacity = parent_opacity * node.common.opacity;
+        let isolated = visible && isolates(doc, id)?;
+        let layer = match (isolated, self.layer_index.get(&id)) {
+            (true, Some(&i)) => Some(i),
+            (false, None) => None,
+            // A layer appearing or going, or one that was empty.
+            _ => return Ok(false),
+        };
+        let opacity = match layer {
+            Some(i) => {
+                let clip = clip_shape(doc, id, transform)?;
+                if clip.is_some() != self.layers[i].clip.is_some() {
+                    // The topmost child starts or stops being drawn.
+                    return Ok(false);
+                }
+                let fresh = RenderLayer {
+                    node: id,
+                    items: self.layers[i].items.clone(),
+                    opacity: parent_opacity * node.common.opacity,
+                    blend_mode: node.common.blend_mode,
+                    clip,
+                    effects: node.common.effects,
+                    bounds: self.layers[i].bounds,
+                };
+                self.layers[i] = fresh;
+                1.0
+            }
+            None => parent_opacity * node.common.opacity,
+        };
+        let blend = if layer.is_some() {
+            BlendMode::Normal
+        } else {
+            node.common.blend_mode
+        };
 
         let fresh = if visible {
-            item(doc, id, node, transform, opacity)
+            item(doc, id, node, transform, opacity, blend)
         } else {
             None
         };
@@ -209,17 +333,114 @@ impl RenderScene {
             (None, None) => {}
             _ => return Ok(false),
         }
-        for &child in doc.children_of(id)? {
+        for &child in drawn_children(doc, id)? {
             if !self.refresh(doc, child, transform, opacity, visible, region)? {
                 return Ok(false);
             }
         }
+        if let Some(i) = layer {
+            // Where it drew before and where it draws now: its opacity,
+            // blend, clip or effects may be what changed.
+            let before = self.layers[i].bounds;
+            self.layers[i].bounds = self.layer_bounds(i);
+            *region = union(union(*region, before), self.layers[i].bounds);
+        }
         Ok(true)
     }
+
+    /// What layer `i` draws: its items and the layers inside it, spread by
+    /// its effects, and held to its clip.
+    fn layer_bounds(&self, i: usize) -> Bounds {
+        let layer = &self.layers[i];
+        let mut bounds = self.items[layer.items.clone()]
+            .iter()
+            .map(|item| item.bounds)
+            .fold(empty_bounds(), union);
+        for inner in &self.layers[i + 1..] {
+            if inner.items.start >= layer.items.end {
+                break;
+            }
+            bounds = union(bounds, inner.bounds);
+        }
+        if is_empty_bounds(bounds) {
+            return bounds;
+        }
+        if let Some(clip) = &layer.clip {
+            let shape = clip.transform.transform_rect_bbox(clip.path.bounding_box());
+            bounds = bounds.intersect(shape);
+            if bounds.width() < 0.0 || bounds.height() < 0.0 {
+                return empty_bounds();
+            }
+        }
+        let mut spread = bounds;
+        if layer.effects.blur > 0.0 {
+            let r = layer.effects.blur * 1.5;
+            spread = union(spread, bounds.inflate(r, r));
+        }
+        if let Some(shadow) = layer.effects.shadow {
+            let r = shadow.blur.max(0.0) * 1.5;
+            let moved = bounds + Vec2::new(shadow.x, shadow.y);
+            spread = union(spread, moved.inflate(r, r));
+        }
+        spread
+    }
+}
+
+/// Whether `id` is drawn as a layer of its own (see `RenderLayer`): a
+/// group with an opacity, a blend mode, a clipping mask or effects, or
+/// anything with effects.
+pub fn isolates(doc: &Document, id: NodeId) -> Result<bool> {
+    let node = doc.get(id)?;
+    if !node.common.effects.is_none() {
+        return Ok(true);
+    }
+    Ok(match node.kind {
+        NodeKind::Group(_) => {
+            id != doc.root()
+                && (node.common.opacity < 1.0
+                    || node.common.blend_mode != BlendMode::Normal
+                    || clip_shape(doc, id, Affine::IDENTITY)?.is_some())
+        }
+        _ => false,
+    })
+}
+
+/// A clipping mask's shape: a clip group's topmost child, if it is a shape
+/// to clip with. `world` is the group's own transform to the page.
+fn clip_shape(doc: &Document, id: NodeId, world: Affine) -> Result<Option<ClipShape>> {
+    let node = doc.get(id)?;
+    let NodeKind::Group(group) = &node.kind else {
+        return Ok(None);
+    };
+    if !node.common.clip {
+        return Ok(None);
+    }
+    let Some(&top) = group.children.last() else {
+        return Ok(None);
+    };
+    let child = doc.get(top)?;
+    Ok(match &child.kind {
+        NodeKind::Vector(vector) => Some(ClipShape {
+            path: vector.path.clone(),
+            transform: world * child.common.transform,
+            fill_rule: vector.fill_rule,
+        }),
+        _ => None,
+    })
+}
+
+/// The children drawn as themselves: all but a clipping mask's shape.
+fn drawn_children(doc: &Document, id: NodeId) -> Result<&[NodeId]> {
+    let children = doc.children_of(id)?;
+    if clip_shape(doc, id, Affine::IDENTITY)?.is_some() {
+        return Ok(&children[..children.len() - 1]);
+    }
+    Ok(children)
 }
 
 /// The accumulated transform and opacity above `id`, and whether every
 /// ancestor is drawn at all — the state `visit` would arrive at `id` with.
+/// Opacity starts again at each layer, which carries its own.
 fn ancestry(doc: &Document, id: NodeId) -> Result<(Affine, f32, bool)> {
     let mut chain = Vec::new();
     let mut cursor = doc.get(id)?.common.parent;
@@ -231,7 +452,11 @@ fn ancestry(doc: &Document, id: NodeId) -> Result<(Affine, f32, bool)> {
     for &ancestor in chain.iter().rev() {
         let common = &doc.get(ancestor)?.common;
         transform *= common.transform;
-        opacity *= common.opacity;
+        opacity = if isolates(doc, ancestor)? {
+            1.0
+        } else {
+            opacity * common.opacity
+        };
         visible &= common.visible && common.opacity > 0.0;
     }
     Ok((transform, opacity, visible))
@@ -245,6 +470,7 @@ fn item(
     node: &Node,
     transform: Affine,
     opacity: f32,
+    blend_mode: BlendMode,
 ) -> Option<RenderItem> {
     let picture;
     let pending;
@@ -279,7 +505,7 @@ fn item(
         image,
         paint_box,
         opacity,
-        blend_mode: node.common.blend_mode,
+        blend_mode,
         bounds,
     })
 }

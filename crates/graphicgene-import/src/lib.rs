@@ -12,13 +12,16 @@
 //! built into a wasm module of its own that the page fetches only when an
 //! SVG is opened or pasted (`usvg` would grow the main module by a third).
 
+use std::sync::Arc;
+
 use graphicgene_core::clipboard;
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::doc::Document;
 use graphicgene_core::geom::{Affine, BezPath, Point, Rect, Shape, Size};
 use graphicgene_core::image::{self, ImageNode, StoredImage};
 use graphicgene_core::node::{
-    BlendMode, Dash, FillRule, LineCap, LineJoin, Node, NodeId, NodeKind, Stroke, VectorNode,
+    BlendMode, Dash, Effects, FillRule, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stroke,
+    VectorNode,
 };
 use graphicgene_core::paint::{ColorStop, Gradient, GradientKind, Paint};
 use graphicgene_core::project::Project;
@@ -147,27 +150,35 @@ impl Reader<'_> {
         outer: Affine,
         parent: NodeId,
     ) -> Result<Vec<NodeId>, ImportError> {
-        if group.clip_path().is_some() {
-            self.skipped.clip_paths += 1;
-        }
         if group.mask().is_some() {
             self.skipped.masks += 1;
-        }
-        if !group.filters().is_empty() {
-            self.skipped.filters += 1;
         }
         let transform = outer * affine(group.transform());
         let opacity = group.opacity().get();
         let blend_mode = blend_mode(group.blend_mode());
-        let plain = opacity >= 1.0 && blend_mode == BlendMode::Normal;
-        if plain && (group.id().is_empty() || group.children().len() == 1) {
+        let effects = self.effects(group.filters(), transform);
+        let clip = group.clip_path();
+        let plain = opacity >= 1.0
+            && blend_mode == BlendMode::Normal
+            && effects.is_none()
+            && clip.is_none();
+        // A group of one shape: what it does, the shape can do itself.
+        let lone_shape = clip.is_none()
+            && matches!(
+                group.children(),
+                [usvg::Node::Path(_) | usvg::Node::Image(_)]
+            );
+        if (plain && (group.id().is_empty() || group.children().len() == 1)) || lone_shape {
             let ids = self.children(group, transform, parent)?;
-            if let [only] = ids.as_slice()
-                && !group.id().is_empty()
-            {
+            if let [only] = ids.as_slice() {
                 let node = self.document.get_mut(*only)?;
-                if UNNAMED.contains(&node.common.name.as_str()) {
+                if !group.id().is_empty() && UNNAMED.contains(&node.common.name.as_str()) {
                     node.common.name = group.id().to_owned();
+                }
+                if lone_shape && !plain {
+                    node.common.opacity *= opacity;
+                    node.common.blend_mode = blend_mode;
+                    node.common.effects = effects;
                 }
             }
             return Ok(ids);
@@ -180,12 +191,29 @@ impl Reader<'_> {
         node.common.transform = transform;
         node.common.opacity = opacity;
         node.common.blend_mode = blend_mode;
+        node.common.effects = effects;
         let id = self.attach(node, parent)?;
         let children = self.children(group, Affine::IDENTITY, id)?;
         if children.is_empty() {
             // Everything in it was left out: an empty group is noise.
             self.document.detach(id)?;
             return Ok(Vec::new());
+        }
+        if let Some(clip) = clip {
+            // A clip path: its shapes, as one, on top of the group, which
+            // becomes a clipping mask. A clip path clipped in turn keeps
+            // only its own shape.
+            if clip.clip_path().is_some() {
+                self.skipped.clip_paths += 1;
+            }
+            let mut shape = BezPath::new();
+            flatten(clip.root(), affine(clip.transform()), &mut shape);
+            if shape.elements().is_empty() {
+                self.skipped.clip_paths += 1;
+            } else {
+                self.attach(Node::vector("Clip", shape, None), id)?;
+                self.document.get_mut(id)?.common.clip = true;
+            }
         }
         Ok(vec![id])
     }
@@ -315,6 +343,44 @@ impl Reader<'_> {
         Ok(Some(self.attach(node, parent)?))
     }
 
+    /// What the document can hold of a group's filters: one drop shadow or
+    /// one Gaussian blur, alone, as an effect. Anything more is left out,
+    /// and counted. Filters measure in the group's space; effects on the
+    /// page, so `world` takes them there.
+    fn effects(&mut self, filters: &[Arc<usvg::filter::Filter>], world: Affine) -> Effects {
+        use usvg::filter::Kind;
+        let [a, b, c, d, _, _] = world.as_coeffs();
+        let scale = (a * d - b * c).abs().sqrt();
+        let mut effects = Effects::default();
+        let [filter] = filters else {
+            if !filters.is_empty() {
+                self.skipped.filters += 1;
+            }
+            return effects;
+        };
+        match filter.primitives() {
+            [only] => match only.kind() {
+                Kind::GaussianBlur(blur) => {
+                    let deviation = blur.std_dev_x().get().max(blur.std_dev_y().get()) as f64;
+                    effects.blur = deviation * 2.0 * scale;
+                }
+                Kind::DropShadow(shadow) => {
+                    let deviation = shadow.std_dev_x().get().max(shadow.std_dev_y().get()) as f64;
+                    let (dx, dy) = (shadow.dx() as f64, shadow.dy() as f64);
+                    effects.shadow = Some(Shadow {
+                        x: a * dx + c * dy,
+                        y: b * dx + d * dy,
+                        blur: deviation * 2.0 * scale,
+                        color: rgba(shadow.color(), shadow.opacity().get()),
+                    });
+                }
+                _ => self.skipped.filters += 1,
+            },
+            _ => self.skipped.filters += 1,
+        }
+        effects
+    }
+
     /// A fill's paint, at `opacity`. `bounds` is the path's own box, the
     /// unit square the document keeps gradients in.
     fn paint(&mut self, paint: &usvg::Paint, opacity: f32, bounds: Rect) -> Option<Paint> {
@@ -437,11 +503,40 @@ fn rgba(color: usvg::Color, opacity: f32) -> LinearRgba {
 }
 
 fn blend_mode(mode: usvg::BlendMode) -> BlendMode {
+    use usvg::BlendMode as M;
     match mode {
-        usvg::BlendMode::Multiply => BlendMode::Multiply,
-        usvg::BlendMode::Screen => BlendMode::Screen,
-        usvg::BlendMode::Overlay => BlendMode::Overlay,
-        _ => BlendMode::Normal,
+        M::Normal => BlendMode::Normal,
+        M::Multiply => BlendMode::Multiply,
+        M::Screen => BlendMode::Screen,
+        M::Overlay => BlendMode::Overlay,
+        M::Darken => BlendMode::Darken,
+        M::Lighten => BlendMode::Lighten,
+        M::ColorDodge => BlendMode::ColorDodge,
+        M::ColorBurn => BlendMode::ColorBurn,
+        M::HardLight => BlendMode::HardLight,
+        M::SoftLight => BlendMode::SoftLight,
+        M::Difference => BlendMode::Difference,
+        M::Exclusion => BlendMode::Exclusion,
+        M::Hue => BlendMode::Hue,
+        M::Saturation => BlendMode::Saturation,
+        M::Color => BlendMode::Color,
+        M::Luminosity => BlendMode::Luminosity,
+    }
+}
+
+/// Every path in a clip path's tree, in the clip's space, into one.
+fn flatten(group: &usvg::Group, outer: Affine, into: &mut BezPath) {
+    let transform = outer * affine(group.transform());
+    for child in group.children() {
+        match child {
+            usvg::Node::Group(inner) => flatten(inner, transform, into),
+            usvg::Node::Path(path) => {
+                let mut shape = bez_path(path.data());
+                shape.apply_affine(transform);
+                into.extend(shape);
+            }
+            _ => {}
+        }
     }
 }
 

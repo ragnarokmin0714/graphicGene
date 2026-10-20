@@ -134,7 +134,7 @@ fn a_node_inside_a_turned_group_aligns_by_its_box_on_the_page() {
         .execute(Command::InsertNode {
             parent: root,
             index: 0,
-            node: Node::group("G"),
+            node: Box::new(Node::group("G")),
         })
         .unwrap();
     let group = session.document().children_of(root).unwrap()[0];
@@ -143,7 +143,7 @@ fn a_node_inside_a_turned_group_aligns_by_its_box_on_the_page() {
         .execute(Command::InsertNode {
             parent: group,
             index: 0,
-            node: Node::vector("inner", path, Some(LinearRgba::BLACK)),
+            node: Box::new(Node::vector("inner", path, Some(LinearRgba::BLACK))),
         })
         .unwrap();
     let inner = session.document().children_of(group).unwrap()[0];

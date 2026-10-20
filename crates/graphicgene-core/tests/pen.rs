@@ -46,7 +46,7 @@ fn insert(doc: &mut Document, journal: &mut Journal, path: BezPath) -> NodeId {
             Command::InsertNode {
                 parent,
                 index,
-                node,
+                node: Box::new(node),
             },
         )
         .unwrap();

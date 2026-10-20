@@ -31,7 +31,7 @@ use graphicgene_core::geom::{Affine, BezPath, Ellipse, Point, Rect, Shape, Size,
 use graphicgene_core::gesture::{GradientEnd, Modifiers, ShapeKind, TransformKind};
 use graphicgene_core::guides::GuideAxis;
 use graphicgene_core::layers::{Arrange, Drop};
-use graphicgene_core::node::{LineCap, LineJoin, Node, NodeId, Stroke};
+use graphicgene_core::node::{BlendMode, LineCap, LineJoin, Node, NodeId, Shadow, Stroke};
 use graphicgene_core::paint::{GradientKind, Paint};
 use graphicgene_core::path_edit::PressOutcome;
 use graphicgene_core::properties::{FillKind, Properties, Property, Shared};
@@ -520,6 +520,8 @@ impl Editor {
                     "visible": row.visible,
                     "locked": row.locked,
                     "opacity": row.opacity,
+                    "mask": row.mask,
+                    "clips": row.clips,
                     "kind": match row.kind {
                         LayerKind::Group => "group",
                         LayerKind::Vector => "vector",
@@ -640,6 +642,18 @@ impl Editor {
     /// Dissolve the selected groups into their parents.
     pub fn ungroup(&mut self) -> Result<bool, JsError> {
         self.session.ungroup_selection().map_err(to_js)
+    }
+
+    /// The topmost selected shape clips the rest: Illustrator's Make
+    /// Clipping Mask. False when there is no shape on top to clip with.
+    #[wasm_bindgen(js_name = makeClippingMask)]
+    pub fn make_clipping_mask(&mut self) -> Result<bool, JsError> {
+        self.session.make_clipping_mask().map_err(to_js)
+    }
+
+    #[wasm_bindgen(js_name = releaseClippingMask)]
+    pub fn release_clipping_mask(&mut self) -> Result<bool, JsError> {
+        self.session.release_clipping_mask().map_err(to_js)
     }
 
     // ---- Pictures --------------------------------------------------------------------
@@ -1520,6 +1534,13 @@ fn properties_json(p: &Properties) -> Value {
         "height": p.height,
         "rotation": p.rotation,
         "opacity": shared(p.opacity, |o| json!(o)),
+        "blendMode": shared(p.blend_mode, |m| json!(m.css())),
+        "shadow": shared(p.shadow, |s| {
+            s.map_or(Value::Null, |s| {
+                json!({"x": s.x, "y": s.y, "blur": s.blur, "color": s.color.to_srgb8()})
+            })
+        }),
+        "blur": shared(p.blur, |b| json!(b)),
     });
     if let Some(fill) = p.fill.clone() {
         out["fill"] = shared(fill, |fill| fill.map_or(Value::Null, |f| paint_json(&f)));
@@ -1593,6 +1614,31 @@ fn parse_property(change: &str) -> Result<Property, JsError> {
         "height" => Property::Height(number()?),
         "rotation" => Property::Rotation(number()?),
         "opacity" => Property::Opacity(number()? as f32),
+        "blendMode" => Property::BlendMode(
+            value
+                .as_str()
+                .and_then(BlendMode::from_css)
+                .ok_or_else(|| invalid("expected a CSS blend mode"))?,
+        ),
+        "shadow" if value.is_null() => Property::Shadow(None),
+        "shadow" => {
+            let field = |name: &str| {
+                value
+                    .get(name)
+                    .and_then(Value::as_f64)
+                    .ok_or_else(|| invalid("expected a shadow's x, y and blur"))
+            };
+            let color = value
+                .get("color")
+                .ok_or_else(|| invalid("expected a shadow's colour"))?;
+            Property::Shadow(Some(Shadow {
+                x: field("x")?,
+                y: field("y")?,
+                blur: field("blur")?,
+                color: colour(color)?,
+            }))
+        }
+        "blur" => Property::Blur(number()?),
         "fill" if value.is_null() => Property::Fill(None),
         "fill" => Property::Fill(Some(colour(value)?)),
         "fillKind" => Property::FillKind(match value.as_str() {

@@ -131,6 +131,12 @@ export function App() {
       arrange: (how) => run((editor) => editor.arrange(how)),
       group: () => run((editor) => editor.group()),
       ungroup: () => run((editor) => editor.ungroup()),
+      makeMask: () => {
+        if (run((editor) => editor.makeClippingMask()) === false) {
+          setNotice("A clipping mask needs a shape on top of what it clips");
+        }
+      },
+      releaseMask: () => run((editor) => editor.releaseClippingMask()),
       toggleVisible: () => run((editor) => editor.toggleVisible()),
       toggleLocked: () => run((editor) => editor.toggleLocked()),
       remove: () => run((editor) => editor.deleteSelection()),
@@ -533,6 +539,9 @@ export function App() {
       { key: "j", mod: true, run: layerActions.duplicate },
       { key: "g", mod: true, run: layerActions.group },
       { key: "g", mod: true, shift: true, run: layerActions.ungroup },
+      // Illustrator's clipping mask keys, by position: Alt changes the character.
+      { code: "Digit7", mod: true, run: layerActions.makeMask },
+      { code: "Digit7", mod: true, alt: true, run: layerActions.releaseMask },
       // By position, not character: Shift turns "]" into "}" on most layouts.
       { code: "BracketRight", mod: true, run: () => layerActions.arrange("forward") },
       { code: "BracketLeft", mod: true, run: () => layerActions.arrange("backward") },

@@ -225,7 +225,7 @@ fn position_is_in_document_space_whatever_the_parent() {
         .execute(Command::InsertNode {
             parent: root,
             index: 0,
-            node: Node::group("Group"),
+            node: Box::new(Node::group("Group")),
         })
         .unwrap();
     let group = session.document().children_of(root).unwrap()[0];
@@ -239,7 +239,7 @@ fn position_is_in_document_space_whatever_the_parent() {
         .execute(Command::InsertNode {
             parent: group,
             index: 0,
-            node: child,
+            node: Box::new(child),
         })
         .unwrap();
     let child = session.document().children_of(group).unwrap()[0];

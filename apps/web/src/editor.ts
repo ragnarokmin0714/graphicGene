@@ -28,7 +28,35 @@ export type LayerRow = {
   locked: boolean;
   opacity: number;
   selected: boolean;
+  /** A clipping mask: a group whose topmost shape clips the rest. */
+  mask: boolean;
+  /** The shape a clipping mask clips to. */
+  clips: boolean;
 };
+
+/** How a layer composites onto what is under it, by its CSS name. */
+export const BLEND_MODES = [
+  "normal",
+  "darken",
+  "multiply",
+  "color-burn",
+  "lighten",
+  "screen",
+  "color-dodge",
+  "overlay",
+  "soft-light",
+  "hard-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+] as const;
+export type BlendModeName = (typeof BLEND_MODES)[number];
+
+/** A drop shadow: an offset on the page, a blur radius, a colour. Document units. */
+export type Shadow = { x: number; y: number; blur: number; color: Rgba };
 
 /** Pixels as the browser decodes them: straight-alpha RGBA rows. */
 export type DecodedPixels = { width: number; height: number; rgba: Uint8Array };
@@ -53,6 +81,11 @@ export type Properties = {
   /** Always 0 for several nodes: they share an unrotated box. */
   rotation: number;
   opacity: number | Mixed;
+  blendMode: BlendModeName | Mixed;
+  /** `null` is none. */
+  shadow: Shadow | null | Mixed;
+  /** Layer blur radius; 0 is none. */
+  blur: number | Mixed;
   /** A colour or a gradient; `null` is no fill. Left out when only groups are selected. */
   fill?: Rgba | GradientFill | null | Mixed;
   /** The stroke colour, as `fill`: `null` is no stroke. */
@@ -88,6 +121,11 @@ export type PropertyChange =
   | { height: number }
   | { rotation: number }
   | { opacity: number }
+  | { blendMode: BlendModeName }
+  /** The same shadow on every selected layer, or none. */
+  | { shadow: Shadow | null }
+  /** Layer blur radius; 0 removes it. */
+  | { blur: number }
   /** Fills with one colour, or removes the fill. */
   | { fill: Rgba | null }
   /** Makes the fills there are solid or gradients: a colour fades to clear, a gradient keeps its first colour. */
@@ -618,6 +656,15 @@ export class EditorHandle {
   /** Put the selection in a new group, which becomes the selection. */
   group(): boolean {
     return this.inner.group();
+  }
+
+  /** The topmost selected shape clips the rest; false when there is no shape on top. */
+  makeClippingMask(): boolean {
+    return this.inner.makeClippingMask();
+  }
+
+  releaseClippingMask(): boolean {
+    return this.inner.releaseClippingMask();
   }
 
   ungroup(): boolean {

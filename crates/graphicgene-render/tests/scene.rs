@@ -39,8 +39,11 @@ fn hidden_nodes_never_reach_the_scene() {
     assert!(RenderScene::build(&doc).unwrap().items.is_empty());
 }
 
+/// A translucent group is drawn as one picture, then faded — so its
+/// shapes do not show through each other — and the shapes in it keep only
+/// their own opacity.
 #[test]
-fn opacity_accumulates_down_the_tree() {
+fn a_translucent_group_is_a_layer_of_its_own() {
     let mut doc = Document::new();
     let group = doc.insert_detached(Node::group("G"));
     let root = doc.root();
@@ -56,7 +59,10 @@ fn opacity_accumulates_down_the_tree() {
     doc.get_mut(child).unwrap().common.opacity = 0.5;
 
     let scene = RenderScene::build(&doc).unwrap();
-    assert!((scene.items[0].opacity - 0.25).abs() < 1e-6);
+    assert!((scene.items[0].opacity - 0.5).abs() < 1e-6);
+    assert_eq!(scene.layers.len(), 1);
+    assert_eq!(scene.layers[0].items, 0..1);
+    assert!((scene.layers[0].opacity - 0.5).abs() < 1e-6);
 }
 
 #[test]

@@ -184,6 +184,15 @@ document (arena) -> layout pass -> RenderScene (immutable snapshot) -> Renderer
   `graphicgene-render/tests/incremental.rs` checks it over random edits. The
   CPU renderer's scratch buffer is full-size on purpose — `cpu.rs` explains
   the seams a rect-sized one leaves.
+- **Layers only where they are needed.** A group with an opacity, a blend
+  mode, a clipping mask or effects, and anything with effects, is a
+  `RenderLayer`: a run of the scene's items drawn into a buffer of its own,
+  clipped, given its shadow and blur, then composited once. Everything else
+  draws straight onto the canvas, as before. A layer's buffer is sized by
+  the layer and the canvas, never by the dirty rect — the same reason as the
+  scratch buffer — and only the part the dirty rect depends on (grown by
+  blur and shadow reach) is cleared and drawn. Becoming a layer or ceasing
+  to be one, or a mask gaining or losing its clip, rebuilds the scene.
 
 ### Rendering
 

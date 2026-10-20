@@ -10,6 +10,9 @@ import {
   AlignVerticalDistributeCenter,
   Blend,
   ChevronDown,
+  Droplet,
+  MoveHorizontal,
+  MoveVertical,
   Minus,
   Plus,
   RotateCcw,
@@ -27,6 +30,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ColorPicker } from "@/ColorPicker";
@@ -34,12 +38,14 @@ import { isRgba, toCss } from "@/color";
 import type {
   Alignment,
   Axis,
+  BlendModeName,
   FillKind,
   GradientFill,
   Mixed,
   Properties,
   PropertyChange,
   Rgba,
+  Shadow,
   StrokeCap,
   StrokeJoin,
   TextAlign,
@@ -215,8 +221,11 @@ function Sections({
             precision={0}
             {...field((percent: number) => ({ opacity: percent / 100 }))}
           />
+          <BlendMenu mode={p.blendMode} onSet={(blendMode) => onSet({ blendMode })} />
         </div>
       </Section>
+
+      <EffectsSection p={p} field={field} onSet={onSet} />
 
       <ShapeSection p={p} field={field} />
 
@@ -311,6 +320,105 @@ function Sections({
         </PaintSection>
       )}
     </div>
+  );
+}
+
+/** "color-burn" as a menu says it: "Color burn". */
+const blendLabel = (mode: BlendModeName) => mode[0].toUpperCase() + mode.slice(1).replace("-", " ");
+
+/** The blend modes in Figma's and Photoshop's groups: darken, lighten, contrast, difference, colour. */
+const BLEND_GROUPS: BlendModeName[][] = [
+  ["normal"],
+  ["darken", "multiply", "color-burn"],
+  ["lighten", "screen", "color-dodge"],
+  ["overlay", "soft-light", "hard-light"],
+  ["difference", "exclusion"],
+  ["hue", "saturation", "color", "luminosity"],
+];
+
+function BlendMenu({ mode, onSet }: { mode: BlendModeName | "mixed"; onSet: (mode: BlendModeName) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label="Blend mode" className={`${FIELD} justify-between px-2 font-normal`}>
+          <span className="truncate">{mode === "mixed" ? "Mixed" : blendLabel(mode)}</span>
+          <ChevronDown className="opacity-60" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-36">
+        {BLEND_GROUPS.map((group, i) => (
+          <div key={group[0]}>
+            {i > 0 && <DropdownMenuSeparator />}
+            {group.map((m) => (
+              <DropdownMenuItem key={m} onSelect={() => onSet(m)}>
+                {blendLabel(m)}
+              </DropdownMenuItem>
+            ))}
+          </div>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A shadow added from the panel: soft, a little below, a quarter black. */
+const NEW_SHADOW: Shadow = { x: 0, y: 4, blur: 8, color: [0, 0, 0, 64] };
+
+/**
+ * A drop shadow and a layer blur. The shadow's fields edit the one the
+ * selected layers share; with several different shadows there is only a
+ * button to remove them, or to give them all the same one.
+ */
+function EffectsSection({
+  p,
+  field,
+  onSet,
+}: {
+  p: Properties;
+  field: <T>(change: (value: T) => PropertyChange) => {
+    onPreview: (value: T) => void;
+    onCommit: () => void;
+    onCancel: () => void;
+    onSet: (value: T) => void;
+  };
+  onSet: (change: PropertyChange) => void;
+}) {
+  const shadow = p.shadow;
+  const edit = <K extends keyof Shadow>(key: K) =>
+    field((value: Shadow[K]) => ({ shadow: shadow && shadow !== "mixed" ? { ...shadow, [key]: value } : null }));
+  const action =
+    shadow === null || shadow === "mixed" ? (
+      <Button size="icon-xs" aria-label="Add shadow" onClick={() => onSet({ shadow: NEW_SHADOW })}>
+        <Plus />
+      </Button>
+    ) : (
+      <Button size="icon-xs" aria-label="Remove shadow" onClick={() => onSet({ shadow: null })}>
+        <Minus />
+      </Button>
+    );
+  return (
+    <Section title="Effects" action={action}>
+      {shadow === "mixed" && <p className="text-label text-muted-foreground">Different shadows</p>}
+      {shadow && shadow !== "mixed" && (
+        <>
+          <ColorFields name="Shadow" color={shadow.color} {...edit("color")} />
+          <div className="grid grid-cols-3 gap-1.5">
+            <NumberField name="Shadow X" label={<MoveHorizontal />} value={shadow.x} {...edit("x")} />
+            <NumberField name="Shadow Y" label={<MoveVertical />} value={shadow.y} {...edit("y")} />
+            <NumberField name="Shadow blur" label={<Droplet />} value={shadow.blur} min={0} {...edit("blur")} />
+          </div>
+        </>
+      )}
+      <div className="grid grid-cols-2 gap-1.5">
+        <NumberField
+          name="Layer blur"
+          label="Blur"
+          value={p.blur}
+          min={0}
+          {...field((blur: number) => ({ blur }))}
+        />
+      </div>
+    </Section>
   );
 }
 

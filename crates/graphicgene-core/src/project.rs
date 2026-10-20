@@ -32,7 +32,11 @@ use crate::error::{CoreError, Result};
 ///   they show, base64 in the document's `images` (v0.7). An older build
 ///   refuses a 5 rather than fill an even-odd shape's holes, or fail on a
 ///   kind of layer it does not know.
-pub const FORMAT_VERSION: u32 = 5;
+/// - 6: blend modes past the first four, effects — a drop shadow and a
+///   layer blur — and clipping masks (v0.8). An older build refuses a 6
+///   rather than draw a mask's shape and everything outside it, or drop
+///   the effects on the next save.
+pub const FORMAT_VERSION: u32 = 6;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {

@@ -5,15 +5,17 @@
 //! document unit to one point — 72 to the inch, as Illustrator places a
 //! pixel — and its white is the paper's: nothing is drawn under the artwork.
 //!
-//! What is drawn matches the renderer rather than the tree: each shape's
-//! opacity is its own times its groups', as `graphicgene_render` bakes it,
-//! and text goes out as its outlines, as in SVG, so the file prints the same
+//! What is drawn follows the tree only so far: each shape's opacity is its
+//! own times its groups', and a group's blend mode is its shapes', rather
+//! than the group fading and blending as one picture as the renderer does.
+//! Text goes out as its outlines, as in SVG, so the file prints the same
 //! where the font is not installed. Gradients interpolate in sRGB, as the
 //! renderer does; their stops' own transparency is drawn opaque, which a PDF
 //! shading cannot carry without a soft mask per gradient. JPEG pictures go
 //! in as the files they are; PNG pictures as their decoded pixels,
 //! uncompressed — the core has no deflate — with their transparency as a
-//! soft mask.
+//! soft mask. Clipping masks clip; shadows and blur, which are pixels, not
+//! vectors, are left out.
 //!
 //! Hand-written rather than through a PDF crate: one page of paths, colours,
 //! shadings and images is a small part of the format, and like `svg.rs` it
@@ -43,7 +45,14 @@ pub fn to_pdf(doc: &Document) -> Result<Vec<u8>> {
     // PDF's y runs up from the bottom; the document's runs down from the top.
     let _ = writeln!(page.content, "1 0 0 -1 0 {} cm", number(artboard.height));
     for &child in doc.children_of(doc.root())? {
-        page.node(doc, &mut pdf, child, Affine::IDENTITY, 1.0)?;
+        page.node(
+            doc,
+            &mut pdf,
+            child,
+            Affine::IDENTITY,
+            1.0,
+            BlendMode::Normal,
+        )?;
     }
 
     pdf.set(1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
@@ -156,6 +165,7 @@ impl Page {
         id: NodeId,
         parent: Affine,
         parent_opacity: f32,
+        parent_blend: BlendMode,
     ) -> Result<()> {
         let node = doc.get(id)?;
         if !node.common.visible || node.common.opacity <= 0.0 {
@@ -163,11 +173,39 @@ impl Page {
         }
         let world = parent * node.common.transform;
         let opacity = parent_opacity * node.common.opacity;
-        let blend = node.common.blend_mode;
+        // A group's blend mode goes to each shape in it without one of its
+        // own: PDF has groups that blend as one, but not cheaply.
+        let blend = match node.common.blend_mode {
+            BlendMode::Normal => parent_blend,
+            own => own,
+        };
         match &node.kind {
             NodeKind::Group(group) => {
-                for &child in &group.children {
-                    self.node(doc, pdf, child, world, opacity)?;
+                let mut children = &group.children[..];
+                let clip = doc.clip_child(id);
+                if let Some(clip) = clip {
+                    // A clipping mask: its shape, on the page, as the clip
+                    // for the rest, which keep their own transforms.
+                    let shape = doc.get(clip)?;
+                    if let NodeKind::Vector(vector) = &shape.kind {
+                        let mut path = vector.path.clone();
+                        path.apply_affine(world * shape.common.transform);
+                        self.content.push_str("q\n");
+                        self.content.push_str(&path_ops(&path));
+                        self.content
+                            .push_str(if vector.fill_rule == FillRule::EvenOdd {
+                                "W* n\n"
+                            } else {
+                                "W n\n"
+                            });
+                    }
+                    children = &children[..children.len() - 1];
+                }
+                for &child in children {
+                    self.node(doc, pdf, child, world, opacity, blend)?;
+                }
+                if clip.is_some() {
+                    self.content.push_str("Q\n");
                 }
             }
             NodeKind::Vector(vector) => {
@@ -389,12 +427,8 @@ impl Page {
 
     /// A graphics state for these alphas and blend mode, by name.
     fn state(&mut self, pdf: &mut Pdf, fill: f32, stroke: f32, blend: BlendMode) -> String {
-        let blend = match blend {
-            BlendMode::Normal => "Normal",
-            BlendMode::Multiply => "Multiply",
-            BlendMode::Screen => "Screen",
-            BlendMode::Overlay => "Overlay",
-        };
+        // PDF's names for the blend modes are the document's.
+        let blend = format!("{blend:?}");
         let (fill, stroke) = (number(fill.into()), number(stroke.into()));
         let name = format!(
             "GS{}x{}{blend}",

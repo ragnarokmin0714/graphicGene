@@ -73,7 +73,8 @@ fn named_and_translucent_groups_stay_groups() {
     let imported = read(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
             <g id="Layer 1"><rect width="10" height="10"/><rect x="20" width="10" height="10"/></g>
-            <g opacity="0.5"><rect y="50" width="10" height="10"/></g>
+            <g opacity="0.5"><rect y="50" width="10" height="10"/><rect x="20" y="50" width="10" height="10"/></g>
+            <g opacity="0.5"><rect y="80" width="10" height="10"/></g>
         </svg>"#,
     )
     .unwrap();
@@ -88,7 +89,12 @@ fn named_and_translucent_groups_stay_groups() {
         .collect();
     assert_eq!(
         names,
-        [("Layer 1".to_owned(), 1.0), ("Group".to_owned(), 0.5)]
+        [
+            ("Layer 1".to_owned(), 1.0),
+            ("Group".to_owned(), 0.5),
+            // A group of one shape is the shape, faded.
+            ("Path".to_owned(), 0.5),
+        ]
     );
     assert_eq!(doc.children_of(imported.layers[0]).unwrap().len(), 2);
 }
@@ -190,8 +196,8 @@ fn what_cannot_be_held_is_counted_not_hidden() {
     let s = &imported.skipped;
     assert_eq!(
         (s.text, s.clip_paths, s.filters, s.patterns),
-        (1, 1, 1, 1),
-        "{s:?}"
+        (1, 0, 0, 1),
+        "the clip path and the blur come in: {s:?}"
     );
     assert_eq!(
         s.images, 0,
@@ -252,4 +258,48 @@ fn an_embedded_png_becomes_a_picture_stretched_over_its_box() {
     assert_eq!([b.x0, b.y0, b.x1, b.y1], [10.0, 20.0, 50.0, 40.0]);
     assert_eq!(doc.missing_pixels().len(), 1, "for the page to decode");
     assert_eq!(imported.skipped.images, 0);
+}
+
+#[test]
+fn clip_paths_become_clipping_masks_and_simple_filters_effects() {
+    let imported = read(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <defs>
+              <clipPath id="c"><circle cx="50" cy="50" r="20"/></clipPath>
+              <filter id="s"><feDropShadow dx="2" dy="3" stdDeviation="4" flood-color="#000" flood-opacity="0.5"/></filter>
+              <filter id="m"><feGaussianBlur stdDeviation="2"/><feOffset dx="1"/></filter>
+            </defs>
+            <g id="masked" clip-path="url(#c)"><rect width="100" height="100" fill="red"/></g>
+            <rect id="raised" x="10" y="10" width="20" height="20" filter="url(#s)" style="mix-blend-mode:color-dodge"/>
+            <rect id="busy" x="60" y="60" width="20" height="20" filter="url(#m)"/>
+        </svg>"##,
+    )
+    .unwrap();
+    let doc = &imported.document;
+    let named = |name: &str| {
+        doc.walk()
+            .into_iter()
+            .find(|&id| doc.get(id).unwrap().common.name == name)
+            .unwrap()
+    };
+    let masked = named("masked");
+    assert!(doc.clip_child(masked).is_some(), "a clipping mask");
+    let b = doc.world_bounds(masked).unwrap();
+    assert!(
+        (b.x0 - 30.0).abs() < 0.1 && (b.x1 - 70.0).abs() < 0.1,
+        "the circle's box: {b:?}"
+    );
+    let raised = doc.get(named("raised")).unwrap();
+    let shadow = raised.common.effects.shadow.unwrap();
+    assert_eq!((shadow.x, shadow.y, shadow.blur), (2.0, 3.0, 8.0));
+    assert!((shadow.color.a - 0.5).abs() < 1e-6);
+    assert_eq!(
+        raised.common.blend_mode,
+        graphicgene_core::node::BlendMode::ColorDodge
+    );
+    assert!(doc.get(named("busy")).unwrap().common.effects.is_none());
+    assert_eq!(
+        imported.skipped.filters, 1,
+        "two primitives: left out, and said"
+    );
 }

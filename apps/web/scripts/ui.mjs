@@ -1291,6 +1291,45 @@ try {
   await key("'", { code: "Quote", ctrlKey: true });
   check(!surface().querySelector('[data-testid="grid"]'), "and hides again");
 
+  section("Masks and effects");
+  await key("Escape");
+  const beforeMasks = layerCount();
+  // Ctrl skips snapping: the other layers' edges would pull these off.
+  await key("r");
+  await drag([420, 300], [560, 400], { ctrlKey: true });
+  await key("o");
+  await drag([450, 320], [530, 380], { ctrlKey: true });
+  await click(425, 305, { shiftKey: true });
+  check(status().includes("2 selected"), `a shape and the ellipse on it selected (${status()})`);
+  await key("7", { code: "Digit7", ctrlKey: true });
+  const maskRow = () => document.querySelector("aside .lucide-square-dashed");
+  check(!!maskRow() && !!document.querySelector("aside .lucide-scissors"), "Ctrl+7 makes a clipping mask, its shape marked");
+  check(frame() === "450,320 530,320 530,380 450,380", `framed by the shape it clips to (${frame()})`);
+  await checkScreen("with a clipping mask");
+  await click(425, 305);
+  check(!status().includes("selected"), "outside the mask nothing is hit");
+  await click(490, 350);
+  await key("7", { code: "Digit7", ctrlKey: true, altKey: true });
+  check(!maskRow(), "Ctrl+Alt+7 releases it");
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  check(!maskRow() && layerCount() === beforeMasks + 2, "each one undo step");
+
+  await click(425, 305);
+  await press(button("Add shadow"));
+  check(value("Shadow Y") === "4" && value("Shadow blur") === "8", "Add shadow gives the selection a soft one");
+  await checkScreen("with a drop shadow");
+  await typeInto("Layer blur", "6");
+  await checkScreen("with a drop shadow and a layer blur");
+  await fire(button("Blend mode"), new window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 5 }));
+  await press([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === "Multiply"));
+  check(button("Blend mode").textContent === "Multiply", "a blend mode picked from the menu");
+  await checkScreen("multiplied");
+  await press(button("Remove shadow"));
+  check(!button("Remove shadow") && !!button("Add shadow"), "and the shadow taken away again");
+  for (let i = 0; i < 6; i++) await key("z", { ctrlKey: true });
+  check(layerCount() === beforeMasks, "all of it undone");
+
   section("Files");
   // Radix opens a menu on pointerdown, not on click.
   const exportAs = async (label) => {
@@ -1345,7 +1384,7 @@ try {
 
   const project = await downloadProject();
   check(
-    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 5,
+    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 6,
     "the project downloads as versioned JSON",
   );
 
@@ -1498,7 +1537,7 @@ try {
     "saving suggests the project file's name",
   );
   check(
-    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 5,
+    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 6,
     "and sends the project as raw bytes",
   );
   check(status().includes("Saved graphicgene-project.json"), `the status bar says where it went (${status()})`);

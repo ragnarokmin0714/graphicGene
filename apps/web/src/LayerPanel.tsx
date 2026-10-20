@@ -1,4 +1,16 @@
-import { Eye, EyeOff, Folder, Image as ImageIcon, Layers, Lock, LockOpen, Spline, Type } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Folder,
+  Image as ImageIcon,
+  Layers,
+  Lock,
+  LockOpen,
+  Scissors,
+  Spline,
+  SquareDashed,
+  Type,
+} from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ContextMenu,
@@ -10,7 +22,7 @@ import {
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import type { Arrangement, DropPlace, LayerRow } from "@/editor";
-import { MOD, SHIFT } from "@/shortcuts";
+import { ALT, MOD, SHIFT } from "@/shortcuts";
 
 /** What the panel asks of the core; each is one undo step, except selecting. */
 export type LayerActions = {
@@ -24,6 +36,9 @@ export type LayerActions = {
   arrange: (how: Arrangement) => void;
   group: () => void;
   ungroup: () => void;
+  /** The topmost selected shape clips the rest. */
+  makeMask: () => void;
+  releaseMask: () => void;
   toggleVisible: () => void;
   toggleLocked: () => void;
   remove: () => void;
@@ -135,6 +150,7 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
   }, [dragging]);
 
   const canUngroup = layers.some((l) => l.selected && l.kind === "group");
+  const canRelease = layers.some((l) => l.selected && l.mask);
 
   return (
     <aside className="bg-card w-panel flex shrink-0 flex-col border-r" aria-label="Layers">
@@ -205,7 +221,7 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
                       }}
                     />
                   )}
-                  <KindIcon kind={layer.kind} />
+                  <KindIcon layer={layer} />
                   {renaming === layer.id ? (
                     <RenameInput
                       name={layer.name}
@@ -258,6 +274,16 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
                     {MOD} {SHIFT} G
                   </ContextMenuShortcut>
                 </ContextMenuItem>
+                <ContextMenuItem onSelect={actions.makeMask}>
+                  Make clipping mask
+                  <ContextMenuShortcut>{MOD} 7</ContextMenuShortcut>
+                </ContextMenuItem>
+                <ContextMenuItem disabled={!canRelease} onSelect={actions.releaseMask}>
+                  Release clipping mask
+                  <ContextMenuShortcut>
+                    {MOD} {ALT} 7
+                  </ContextMenuShortcut>
+                </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={() => actions.arrange("forward")}>
                   Bring forward
@@ -294,8 +320,20 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
   );
 });
 
-function KindIcon({ kind }: { kind: LayerRow["kind"] }) {
-  const Icon = kind === "group" ? Folder : kind === "text" ? Type : kind === "image" ? ImageIcon : Spline;
+/** What a row is; a clipping mask and its shape are told apart, as Illustrator does. */
+function KindIcon({ layer }: { layer: LayerRow }) {
+  const { kind } = layer;
+  const Icon = layer.mask
+    ? SquareDashed
+    : layer.clips
+      ? Scissors
+      : kind === "group"
+        ? Folder
+        : kind === "text"
+          ? Type
+          : kind === "image"
+            ? ImageIcon
+            : Spline;
   return <Icon className="text-muted-foreground group-data-selected:text-primary size-3.5 shrink-0" />;
 }
 

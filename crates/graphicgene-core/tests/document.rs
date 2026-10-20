@@ -24,7 +24,7 @@ fn insert(doc: &mut Document, journal: &mut Journal, node: Node) -> graphicgene_
             Command::InsertNode {
                 parent,
                 index,
-                node,
+                node: Box::new(node),
             },
         )
         .unwrap();

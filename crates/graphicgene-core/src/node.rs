@@ -22,18 +22,129 @@ new_key_type! {
     pub struct NodeId;
 }
 
-/// How a node composites onto what is below it.
-///
-/// Only `Normal` is implemented in v0.1. The field exists from day one because
-/// it changes the shape of the render pipeline — retrofitting it means
-/// rewriting that pipeline.
+/// How a node composites onto what is below it: the separable and
+/// non-separable modes of CSS, SVG and PDF, under the same names. Blended
+/// in sRGB, as browsers blend `mix-blend-mode`, so an exported SVG looks
+/// the same; see the renderer's layers for how a group blends as one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum BlendMode {
     #[default]
     Normal,
+    Darken,
     Multiply,
+    ColorBurn,
+    Lighten,
     Screen,
+    ColorDodge,
     Overlay,
+    SoftLight,
+    HardLight,
+    Difference,
+    Exclusion,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+}
+
+impl BlendMode {
+    pub const ALL: [BlendMode; 16] = [
+        BlendMode::Normal,
+        BlendMode::Darken,
+        BlendMode::Multiply,
+        BlendMode::ColorBurn,
+        BlendMode::Lighten,
+        BlendMode::Screen,
+        BlendMode::ColorDodge,
+        BlendMode::Overlay,
+        BlendMode::SoftLight,
+        BlendMode::HardLight,
+        BlendMode::Difference,
+        BlendMode::Exclusion,
+        BlendMode::Hue,
+        BlendMode::Saturation,
+        BlendMode::Color,
+        BlendMode::Luminosity,
+    ];
+
+    /// The name CSS and SVG use: `color-burn`; `normal` for `Normal`.
+    pub fn css(self) -> &'static str {
+        match self {
+            BlendMode::Normal => "normal",
+            BlendMode::Darken => "darken",
+            BlendMode::Multiply => "multiply",
+            BlendMode::ColorBurn => "color-burn",
+            BlendMode::Lighten => "lighten",
+            BlendMode::Screen => "screen",
+            BlendMode::ColorDodge => "color-dodge",
+            BlendMode::Overlay => "overlay",
+            BlendMode::SoftLight => "soft-light",
+            BlendMode::HardLight => "hard-light",
+            BlendMode::Difference => "difference",
+            BlendMode::Exclusion => "exclusion",
+            BlendMode::Hue => "hue",
+            BlendMode::Saturation => "saturation",
+            BlendMode::Color => "color",
+            BlendMode::Luminosity => "luminosity",
+        }
+    }
+
+    pub fn from_css(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.css() == name)
+    }
+}
+
+/// A drop shadow: the layer's shape, offset, blurred and in one colour,
+/// drawn under it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Shadow {
+    /// Document units, on the page: not turned with the layer.
+    pub x: f64,
+    pub y: f64,
+    /// Blur radius in document units, as CSS's `box-shadow` means it: twice
+    /// the Gaussian's standard deviation.
+    pub blur: f64,
+    pub color: LinearRgba,
+}
+
+impl Shadow {
+    pub const DEFAULT: Shadow = Shadow {
+        x: 0.0,
+        y: 4.0,
+        blur: 8.0,
+        color: LinearRgba::new(0.0, 0.0, 0.0, 0.25),
+    };
+}
+
+/// Effects drawn from a layer's pixels: they make it a layer of its own in
+/// the renderer (see `graphicgene_render::scene`).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Effects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<Shadow>,
+    /// Layer blur radius in document units, as for a shadow; 0 for none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub blur: f64,
+}
+
+impl Effects {
+    pub fn is_none(&self) -> bool {
+        self.shadow.is_none() && self.blur <= 0.0
+    }
+
+    /// How far, in document units, the effects can draw outside the layer:
+    /// three standard deviations of the widest blur, plus the offset.
+    pub fn reach(&self) -> f64 {
+        let blur = self.blur.max(0.0) * 1.5;
+        let shadow = self
+            .shadow
+            .map_or(0.0, |s| s.x.abs().max(s.y.abs()) + s.blur.max(0.0) * 1.5);
+        blur.max(shadow)
+    }
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 /// Fields every node has, whatever its kind.
@@ -43,8 +154,12 @@ pub struct NodeCommon {
     pub transform: Affine,
     pub opacity: f32,
     pub blend_mode: BlendMode,
-    /// Whether this node clips its descendants to its own geometry.
+    /// A group that is a clipping mask: its topmost child — a shape — is not
+    /// drawn, and the rest are drawn only inside it, as in Illustrator.
+    /// Ignored on anything but a group.
     pub clip: bool,
+    #[serde(default, skip_serializing_if = "Effects::is_none")]
+    pub effects: Effects,
     pub visible: bool,
     pub locked: bool,
     pub parent: Option<NodeId>,
@@ -58,6 +173,7 @@ impl Default for NodeCommon {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             clip: false,
+            effects: Effects::default(),
             visible: true,
             locked: false,
             parent: None,

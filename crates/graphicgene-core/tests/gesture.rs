@@ -40,7 +40,7 @@ fn square(doc: &mut Document, journal: &mut Journal, x: f64, y: f64, size: f64) 
             Command::InsertNode {
                 parent,
                 index,
-                node,
+                node: Box::new(node),
             },
         )
         .unwrap();

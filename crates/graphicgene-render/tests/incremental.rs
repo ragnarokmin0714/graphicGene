@@ -6,7 +6,9 @@
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::doc::Document;
 use graphicgene_core::geom::{Affine, BezPath, Ellipse, Point, Rect, Shape};
-use graphicgene_core::node::{Dash, LineCap, LineJoin, Node, NodeId, NodeKind, Stroke};
+use graphicgene_core::node::{
+    BlendMode, Dash, Effects, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stroke,
+};
 use graphicgene_core::paint::{ColorStop, Gradient, GradientKind, Paint};
 use graphicgene_render::{
     CpuRenderer, Damage, PixelRect, RenderScene, Renderer, device_area, scroll,
@@ -197,7 +199,7 @@ fn random_edits(width: u32, height: u32, steps: usize, seed: u64, view: Affine, 
 
     for step in 0..steps {
         let id = nodes[rng.below(nodes.len() as u64) as usize];
-        match rng.below(9) {
+        match rng.below(12) {
             0 | 1 => {
                 let t = Affine::translate((rng.range(-30.0, 30.0), rng.range(-30.0, 30.0)))
                     * Affine::rotate(rng.range(-0.5, 0.5))
@@ -233,6 +235,43 @@ fn random_edits(width: u32, height: u32, steps: usize, seed: u64, view: Affine, 
             }
             7 if doc.is_attached(id) && id != group => {
                 doc.detach(id).unwrap();
+            }
+            8 => {
+                doc.get_mut(id).unwrap().common.blend_mode = [
+                    BlendMode::Normal,
+                    BlendMode::Multiply,
+                    BlendMode::Screen,
+                    BlendMode::Difference,
+                ][rng.below(4) as usize];
+            }
+            9 => {
+                // Effects make a layer of whatever has them.
+                let shadow = Shadow {
+                    x: rng.range(-12.0, 12.0),
+                    y: rng.range(-12.0, 12.0),
+                    blur: rng.range(0.0, 16.0),
+                    color: LinearRgba::new(0.0, 0.0, 0.0, 0.5),
+                };
+                doc.get_mut(id).unwrap().common.effects = match rng.below(4) {
+                    0 => Effects::default(),
+                    1 => Effects {
+                        shadow: Some(shadow),
+                        blur: 0.0,
+                    },
+                    2 => Effects {
+                        shadow: None,
+                        blur: rng.range(0.5, 10.0),
+                    },
+                    _ => Effects {
+                        shadow: Some(shadow),
+                        blur: rng.range(0.5, 6.0),
+                    },
+                };
+            }
+            10 => {
+                // The group's topmost child clips the rest, or stops.
+                let node = doc.get_mut(group).unwrap();
+                node.common.clip = !node.common.clip;
             }
             _ => {
                 // Nothing changed on screen: e.g. a selection click.

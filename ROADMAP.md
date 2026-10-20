@@ -119,18 +119,20 @@ Artwork in from other programs and out for print, built on 2026-10-20.
 | ~~PDF export~~ | **Done 2026-10-20.** `pdf.rs`, hand-written like `svg.rs`, no new dependency: one page the artboard's size, a unit to a point; paths with even-odd, strokes with caps, joins and dashes, opacity and blend modes as graphics states, gradients as axial and radial shadings (stitched functions for three stops or more) clipped to the shape, text as its outlines, JPEG pictures passed through as they are and PNG ones as pixels with a soft mask. Opacity is baked per shape as the renderer does, not as transparency groups. Owed: a gradient stop's own transparency is drawn opaque, and PNG pixels go in uncompressed (the core has no deflate). The core test prints the file with poppler where it is installed and checks the colours. |
 | ~~Export the selection~~ | **Done 2026-10-20.** `clipboard::extract` lifts the selected layers into a document of their own — on the page where they were, with the opacity their groups gave them, pictures and text layout carried along — on an artboard cropped to what they paint (a stroke's outline from kurbo's stroker, so a mitred corner is not cut off); SVG, PDF and PNG then export that unchanged. A *Selection only* tick in the Export menu; files are named `graphicgene-selection.*`. |
 
-## Next — v0.8 and v0.9
+## v0.8 — appearance · done, `v0.8.0`
 
-The rest of the 2026-10-20 candidates, in the order announced to Roger.
-None is started.
-
-**v0.8 — appearance**
+Built on 2026-10-20 on one change to the renderer: layers.
 
 | Item | What it needs |
 |---|---|
-| Clipping masks | A group whose first shape clips the rest — tiny-skia clips by path, SVG writes `<clipPath>`. |
-| Shadows and blur | Drop shadow and layer blur as effects on a layer, drawn into the damage rect they widen. |
-| Blend modes | Multiply, screen, overlay … per layer. Done properly with the linear compositing that raster layers need (below). |
+| ~~Clipping masks~~ | **Done 2026-10-20.** `NodeCommon::clip` on a group: its topmost child — a shape — is not drawn and clips the rest, as in Illustrator (`Ctrl 7`, release `Ctrl Alt 7`, or the layers panel's menu; one undo step, a new group around the selection). Hit-testing and a mask's bounds are its shape's (`Document::clip_child`); the renderer clips the group's layer with a mask of the shape. SVG writes `<clipPath>`, PDF clips, and the SVG importer turns clip paths into masks. |
+| ~~Shadows and blur~~ | **Done 2026-10-20.** `Effects` on any layer: one drop shadow (an offset on the page, a blur radius, a colour) and a layer blur, radii as CSS's (twice the standard deviation). The renderer draws the layer into its own buffer, makes the shadow from its alpha, and blurs with three box blurs standing in for a Gaussian; a layer's bounds grow by three deviations plus the offset, so damage covers what moved. SVG writes filters (`feDropShadow`, `feGaussianBlur`, or the chain for both), the importer reads a lone shadow or blur filter back; PDF leaves effects out — they are pixels. |
+| ~~Blend modes~~ | **Done 2026-10-20.** The sixteen of CSS, SVG and PDF, by their names, in the Layer section's menu. A shape blends its fill and stroke; a group with a blend mode — or an opacity, a mask or effects — is a layer of its own in the render scene (`RenderLayer`: a run of items drawn into a buffer, then composited once), so a translucent group no longer shows its shapes through each other. Blended in sRGB, as browsers blend `mix-blend-mode`, so exports match; linear blending waits for raster layers. Format 6. |
+
+## Next — v0.9
+
+The rest of the 2026-10-20 candidates, in the order announced to Roger.
+None is started.
 
 **v0.9 — text and settings**
 

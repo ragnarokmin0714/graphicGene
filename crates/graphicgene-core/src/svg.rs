@@ -16,7 +16,7 @@ use crate::color::LinearRgba;
 use crate::doc::Document;
 use crate::error::Result;
 use crate::geom::Affine;
-use crate::node::{BlendMode, FillRule, LineCap, LineJoin, NodeId, NodeKind};
+use crate::node::{BlendMode, Effects, FillRule, LineCap, LineJoin, NodeId, NodeKind};
 use crate::paint::{GradientKind, Paint};
 use crate::shape::Primitive;
 
@@ -71,11 +71,46 @@ fn write_node(
     if let Some(blend) = blend_css(node.common.blend_mode) {
         let _ = write!(attrs, r#" style="mix-blend-mode:{blend}""#);
     }
+    if !node.common.effects.is_none() {
+        *gradients += 1;
+        let filter = format!("effects-{gradients}");
+        let world = doc.world_transform(id)?;
+        write_filter(&node.common.effects, world, &filter, &indent, out);
+        let _ = write!(attrs, r#" filter="url(#{filter})""#);
+    }
 
     match &node.kind {
         NodeKind::Group(group) => {
+            let mut children = &group.children[..];
+            if let Some(clip) = doc.clip_child(id) {
+                // A clipping mask: its topmost shape becomes a clipPath, in
+                // the group's own space, as the group holds it.
+                let shape = doc.get(clip)?;
+                if let NodeKind::Vector(vector) = &shape.kind {
+                    *gradients += 1;
+                    let clip_id = format!("clip-{gradients}");
+                    let mut path_attrs = String::new();
+                    if shape.common.transform != Affine::IDENTITY {
+                        let [a, b, c, d, e, f] = shape.common.transform.as_coeffs().map(number);
+                        let _ = write!(
+                            path_attrs,
+                            r#" transform="matrix({a} {b} {c} {d} {e} {f})""#
+                        );
+                    }
+                    if vector.fill_rule == FillRule::EvenOdd {
+                        path_attrs.push_str(r#" clip-rule="evenodd""#);
+                    }
+                    let _ = writeln!(
+                        out,
+                        r#"{indent}<clipPath id="{clip_id}"><path d="{}"{path_attrs}/></clipPath>"#,
+                        vector.path.to_svg()
+                    );
+                    let _ = write!(attrs, r#" clip-path="url(#{clip_id})""#);
+                }
+                children = &children[..children.len() - 1];
+            }
             let _ = writeln!(out, "{indent}<g{attrs}>");
-            for &child in &group.children {
+            for &child in children {
                 write_node(doc, child, depth + 1, out, gradients)?;
             }
             let _ = writeln!(out, "{indent}</g>");
@@ -180,6 +215,67 @@ fn write_node(
     Ok(())
 }
 
+/// A filter drawing `effects`. A shadow's offset and blurs are kept on the
+/// page, as the renderer draws them: SVG measures a filter in the
+/// element's own space, so they are taken back through its transform.
+fn write_filter(effects: &Effects, world: Affine, id: &str, indent: &str, out: &mut String) {
+    let [a, b, c, d, _, _] = world.as_coeffs();
+    let det = a * d - b * c;
+    let scale = det.abs().sqrt().max(1e-9);
+    // The page's offset in the element's own space.
+    let local = |x: f64, y: f64| {
+        if det.abs() < 1e-12 {
+            return (x, y);
+        }
+        ((d * x - c * y) / det, (a * y - b * x) / det)
+    };
+    let deviation = |blur: f64| number(blur / 2.0 / scale);
+    let _ = writeln!(
+        out,
+        r#"{indent}<filter id="{id}" x="-100%" y="-100%" width="300%" height="300%" color-interpolation-filters="sRGB">"#
+    );
+    match (effects.shadow, effects.blur > 0.0) {
+        (Some(shadow), false) => {
+            let (hex, alpha) = srgb(shadow.color);
+            let _ = writeln!(
+                out,
+                r#"{indent}  <feDropShadow dx="{}" dy="{}" stdDeviation="{}" flood-color="{hex}" flood-opacity="{}"/>"#,
+                number(local(shadow.x, shadow.y).0),
+                number(local(shadow.x, shadow.y).1),
+                deviation(shadow.blur),
+                alpha.unwrap_or_else(|| "1".into())
+            );
+        }
+        (None, true) => {
+            let _ = writeln!(
+                out,
+                r#"{indent}  <feGaussianBlur stdDeviation="{}"/>"#,
+                deviation(effects.blur)
+            );
+        }
+        (Some(shadow), true) => {
+            // The shadow from the sharp shape, the shape itself blurred.
+            let (hex, alpha) = srgb(shadow.color);
+            let _ = writeln!(
+                out,
+                r#"{indent}  <feGaussianBlur in="SourceAlpha" stdDeviation="{}"/>
+{indent}  <feOffset dx="{}" dy="{}" result="moved"/>
+{indent}  <feFlood flood-color="{hex}" flood-opacity="{}"/>
+{indent}  <feComposite in2="moved" operator="in" result="shadow"/>
+{indent}  <feGaussianBlur in="SourceGraphic" stdDeviation="{}" result="blurred"/>
+{indent}  <feMerge><feMergeNode in="shadow"/><feMergeNode in="blurred"/></feMerge>"#,
+                deviation(shadow.blur),
+                number(local(shadow.x, shadow.y).0),
+                number(local(shadow.x, shadow.y).1),
+                alpha.unwrap_or_else(|| "1".into()),
+                deviation(effects.blur)
+            );
+        }
+        (None, false) => {}
+    }
+    let _ = writeln!(out, "{indent}</filter>");
+}
+
 /// The fill attributes for a path. A gradient is written first, as a
 /// definition of its own just before the path, in the shape's box
 /// (`objectBoundingBox`, SVG's default), which is where the document keeps it.
@@ -248,12 +344,7 @@ fn srgb(color: LinearRgba) -> (String, Option<String>) {
 }
 
 fn blend_css(mode: BlendMode) -> Option<&'static str> {
-    match mode {
-        BlendMode::Normal => None,
-        BlendMode::Multiply => Some("multiply"),
-        BlendMode::Screen => Some("screen"),
-        BlendMode::Overlay => Some("overlay"),
-    }
+    (mode != BlendMode::Normal).then(|| mode.css())
 }
 
 /// A number with at most four decimals and no trailing zeros, and never "-0".

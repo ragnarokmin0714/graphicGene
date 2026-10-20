@@ -77,7 +77,20 @@ fn topmost(
         return Ok(None);
     }
     let world = parent * node.common.transform;
-    for &child in doc.children_of(id)?.iter().rev() {
+    let mut children = doc.children_of(id)?;
+    if let Some(clip) = doc.clip_child(id) {
+        // Outside a clipping mask nothing in it shows, so nothing is hit;
+        // its shape is not drawn, so it is not hit either.
+        let shape = doc.get(clip)?;
+        if let NodeKind::Vector(vector) = &shape.kind {
+            let local = (world * shape.common.transform).inverse() * point;
+            if !vector.fill_rule.fills(vector.path.winding(local)) {
+                return Ok(None);
+            }
+        }
+        children = &children[..children.len() - 1];
+    }
+    for &child in children.iter().rev() {
         if let Some(hit) = topmost(doc, child, world, point, tolerance)? {
             return Ok(Some(hit));
         }

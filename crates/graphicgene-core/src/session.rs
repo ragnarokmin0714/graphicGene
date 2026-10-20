@@ -100,6 +100,10 @@ pub struct LayerRow {
     pub locked: bool,
     pub opacity: f32,
     pub selected: bool,
+    /// A clipping mask: a group whose topmost shape clips the rest.
+    pub mask: bool,
+    /// The shape a clipping mask clips to.
+    pub clips: bool,
 }
 
 /// Changes whenever the layer rows may have changed; see
@@ -290,7 +294,7 @@ impl Session {
             Command::InsertNode {
                 parent,
                 index,
-                node,
+                node: Box::new(node),
             },
         )?;
         Ok(self.document.children_of(parent)?[index])
@@ -468,6 +472,11 @@ impl Session {
                 locked: node.common.locked,
                 opacity: node.common.opacity,
                 selected: self.selection.contains(id),
+                mask: self.document.clip_child(id).is_some(),
+                clips: node
+                    .common
+                    .parent
+                    .is_some_and(|p| self.document.clip_child(p) == Some(id)),
             });
         }
         Ok(rows)
@@ -1215,6 +1224,72 @@ impl Session {
         };
         self.execute(command)?;
         self.selection.set([group]);
+        Ok(true)
+    }
+
+    /// Make a clipping mask of the selection: the topmost selected shape
+    /// clips the rest, in a new group that becomes the selection —
+    /// Illustrator's Make Clipping Mask. One selected group whose topmost
+    /// child is a shape becomes a mask itself. One undo step; false when
+    /// there is no shape on top to clip with.
+    pub fn make_clipping_mask(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        let roots = layers::roots(&self.document, self.selection.ids())?;
+        let shape_on_top = |doc: &Document, id: NodeId| -> Result<bool> {
+            Ok(matches!(doc.get(id)?.kind, NodeKind::Vector(_)))
+        };
+        if let [only] = roots[..] {
+            let node = self.document.get(only)?;
+            let top = node.children().and_then(|c| c.last().copied());
+            if node.common.clip || top.is_none() {
+                return Ok(false);
+            }
+            if let Some(top) = top
+                && shape_on_top(&self.document, top)?
+            {
+                self.execute(Command::SetClip {
+                    id: only,
+                    clip: true,
+                })?;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        // Roots come in paint order: the last is on top.
+        match roots.last() {
+            Some(&top) if roots.len() >= 2 && shape_on_top(&self.document, top)? => {}
+            _ => return Ok(false),
+        }
+        let group = self.document.insert_detached(Node::group("Clipping mask"));
+        let Some(command) = layers::group_command(&self.document, self.selection.ids(), group)?
+        else {
+            return Ok(false);
+        };
+        self.execute(Command::Batch(vec![
+            command,
+            Command::SetClip {
+                id: group,
+                clip: true,
+            },
+        ]))?;
+        self.selection.set([group]);
+        Ok(true)
+    }
+
+    /// Make the selected clipping masks ordinary groups again; their shape
+    /// is drawn once more. One undo step; false when none is selected.
+    pub fn release_clipping_mask(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        let mut commands = Vec::new();
+        for id in layers::roots(&self.document, self.selection.ids())? {
+            if self.document.get(id)?.common.clip {
+                commands.push(Command::SetClip { id, clip: false });
+            }
+        }
+        if commands.is_empty() {
+            return Ok(false);
+        }
+        self.execute(Command::Batch(commands))?;
         Ok(true)
     }
 

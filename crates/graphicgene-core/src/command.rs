@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::doc::Document;
 use crate::error::{CoreError, Result};
 use crate::geom::{Affine, BezPath, Size};
-use crate::node::{Node, NodeId, NodeKind, Stroke};
+use crate::node::{BlendMode, Effects, Node, NodeId, NodeKind, Stroke};
 use crate::paint::Paint;
 use crate::shape::Primitive;
 use crate::text::TextStyle;
@@ -27,7 +27,8 @@ pub enum Command {
     InsertNode {
         parent: NodeId,
         index: usize,
-        node: Node,
+        /// Boxed: a node is ten times the size of any other command.
+        node: Box<Node>,
     },
     Attach {
         id: NodeId,
@@ -44,6 +45,19 @@ pub enum Command {
     SetOpacity {
         id: NodeId,
         opacity: f32,
+    },
+    SetBlendMode {
+        id: NodeId,
+        blend_mode: BlendMode,
+    },
+    SetEffects {
+        id: NodeId,
+        effects: Effects,
+    },
+    /// Make a group a clipping mask, or an ordinary group again.
+    SetClip {
+        id: NodeId,
+        clip: bool,
     },
     SetVisible {
         id: NodeId,
@@ -108,7 +122,7 @@ impl Command {
                 index,
                 node,
             } => {
-                let id = doc.insert_detached(node.clone());
+                let id = doc.insert_detached(Node::clone(node));
                 doc.attach(id, *parent, *index)?;
                 Ok(Command::Detach { id })
             }
@@ -144,6 +158,33 @@ impl Command {
                 Ok(Command::SetOpacity {
                     id: *id,
                     opacity: previous,
+                })
+            }
+
+            Command::SetBlendMode { id, blend_mode } => {
+                let node = doc.get_mut(*id)?;
+                let previous = std::mem::replace(&mut node.common.blend_mode, *blend_mode);
+                Ok(Command::SetBlendMode {
+                    id: *id,
+                    blend_mode: previous,
+                })
+            }
+
+            Command::SetEffects { id, effects } => {
+                let node = doc.get_mut(*id)?;
+                let previous = std::mem::replace(&mut node.common.effects, *effects);
+                Ok(Command::SetEffects {
+                    id: *id,
+                    effects: previous,
+                })
+            }
+
+            Command::SetClip { id, clip } => {
+                let node = doc.get_mut(*id)?;
+                let previous = std::mem::replace(&mut node.common.clip, *clip);
+                Ok(Command::SetClip {
+                    id: *id,
+                    clip: previous,
                 })
             }
 
@@ -312,6 +353,9 @@ impl Command {
             | Command::Detach { id }
             | Command::SetTransform { id, .. }
             | Command::SetOpacity { id, .. }
+            | Command::SetBlendMode { id, .. }
+            | Command::SetEffects { id, .. }
+            | Command::SetClip { id, .. }
             | Command::SetVisible { id, .. }
             | Command::SetLocked { id, .. }
             | Command::Rename { id, .. }

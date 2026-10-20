@@ -19,7 +19,9 @@ use crate::doc::Document;
 use crate::error::Result;
 use crate::geom::{Affine, Vec2};
 use crate::gesture::Frame;
-use crate::node::{Dash, LineCap, LineJoin, Node, NodeId, NodeKind, Stroke, VectorNode};
+use crate::node::{
+    BlendMode, Dash, Effects, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stroke, VectorNode,
+};
 use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
 use crate::shape::{MAX_SIDES, MIN_SIDES, Primitive};
 use crate::text::{TextAlign, TextNode, TextStyle};
@@ -68,6 +70,11 @@ pub struct Properties {
     /// nodes, whose shared frame is axis-aligned.
     pub rotation: f64,
     pub opacity: Shared<f32>,
+    pub blend_mode: Shared<BlendMode>,
+    /// The drop shadow, `Same(None)` for none.
+    pub shadow: Shared<Option<Shadow>>,
+    /// Layer blur radius; 0 for none.
+    pub blur: Shared<f64>,
     /// The fill, `Same(None)` for none. `None` when nothing selected has
     /// paint: groups only.
     pub fill: Option<Shared<Option<Paint>>>,
@@ -111,6 +118,9 @@ pub enum FillKind {
     Radial,
 }
 
+/// The widest blur a shadow or a layer takes, in document units.
+pub const MAX_BLUR: f64 = 250.0;
+
 /// One change the panel can make.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Property {
@@ -121,6 +131,11 @@ pub enum Property {
     /// Degrees, counter-clockwise.
     Rotation(f64),
     Opacity(f32),
+    BlendMode(BlendMode),
+    /// Give every selected layer this drop shadow, or none.
+    Shadow(Option<Shadow>),
+    /// Layer blur radius; 0 removes it.
+    Blur(f64),
     /// Fill with one colour, or remove the fill.
     Fill(Option<LinearRgba>),
     /// Make the fills there are solid or a gradient; none are added. A
@@ -254,6 +269,11 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         height,
         rotation,
         opacity: Shared::of(nodes.iter().map(|n| n.common.opacity)).unwrap_or(Shared::Same(1.0)),
+        blend_mode: Shared::of(nodes.iter().map(|n| n.common.blend_mode))
+            .unwrap_or(Shared::Same(BlendMode::Normal)),
+        shadow: Shared::of(nodes.iter().map(|n| n.common.effects.shadow))
+            .unwrap_or(Shared::Same(None)),
+        blur: Shared::of(nodes.iter().map(|n| n.common.effects.blur)).unwrap_or(Shared::Same(0.0)),
         fill: Shared::of(fills),
         stroke: Shared::of(vectors.iter().map(|v| v.stroke.map(|s| s.color))),
         stroke_width: Shared::of(strokes().map(|s| s.width)),
@@ -286,6 +306,8 @@ struct Snapshot {
     id: NodeId,
     transform: Affine,
     opacity: f32,
+    blend_mode: BlendMode,
+    effects: Effects,
     kind: Look,
 }
 
@@ -340,6 +362,8 @@ impl PropertyEdit {
                 id,
                 transform: node.common.transform,
                 opacity: node.common.opacity,
+                blend_mode: node.common.blend_mode,
+                effects: node.common.effects,
                 kind: Look::of(node),
             });
         }
@@ -367,6 +391,14 @@ impl PropertyEdit {
             if node.common.opacity != snapshot.opacity {
                 let opacity = node.common.opacity;
                 commands.push(Command::SetOpacity { id, opacity });
+            }
+            if node.common.blend_mode != snapshot.blend_mode {
+                let blend_mode = node.common.blend_mode;
+                commands.push(Command::SetBlendMode { id, blend_mode });
+            }
+            if node.common.effects != snapshot.effects {
+                let effects = node.common.effects;
+                commands.push(Command::SetEffects { id, effects });
             }
             match (&node.kind, &snapshot.kind) {
                 (
@@ -427,6 +459,8 @@ impl PropertyEdit {
             let node = doc.get_mut(snapshot.id)?;
             node.common.transform = snapshot.transform;
             node.common.opacity = snapshot.opacity;
+            node.common.blend_mode = snapshot.blend_mode;
+            node.common.effects = snapshot.effects;
             match (&mut node.kind, &snapshot.kind) {
                 (
                     NodeKind::Vector(v),
@@ -475,6 +509,37 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
             };
             for &id in ids {
                 doc.get_mut(id)?.common.opacity = opacity;
+            }
+        }
+        Property::BlendMode(mode) => {
+            for &id in ids {
+                doc.get_mut(id)?.common.blend_mode = mode;
+            }
+        }
+        Property::Shadow(shadow) => {
+            // Within reason: a blur past this would only cost time.
+            let shadow = shadow
+                .filter(|s| s.x.is_finite() && s.y.is_finite())
+                .map(|s| Shadow {
+                    blur: if s.blur.is_finite() {
+                        s.blur.clamp(0.0, MAX_BLUR)
+                    } else {
+                        0.0
+                    },
+                    ..s
+                });
+            for &id in ids {
+                doc.get_mut(id)?.common.effects.shadow = shadow;
+            }
+        }
+        Property::Blur(blur) => {
+            let blur = if blur.is_finite() {
+                blur.clamp(0.0, MAX_BLUR)
+            } else {
+                0.0
+            };
+            for &id in ids {
+                doc.get_mut(id)?.common.effects.blur = blur;
             }
         }
         Property::Fill(color) => {

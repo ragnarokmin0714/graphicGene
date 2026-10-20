@@ -58,7 +58,7 @@ fn transformed_group(session: &mut Session) -> (NodeId, NodeId) {
         .execute(Command::InsertNode {
             parent: root,
             index,
-            node: Node::group("G"),
+            node: Box::new(Node::group("G")),
         })
         .unwrap();
     let group = session.document().children_of(root).unwrap()[index];
@@ -67,7 +67,7 @@ fn transformed_group(session: &mut Session) -> (NodeId, NodeId) {
         .execute(Command::InsertNode {
             parent: group,
             index: 0,
-            node: Node::vector("inner", path, Some(LinearRgba::BLACK)),
+            node: Box::new(Node::vector("inner", path, Some(LinearRgba::BLACK))),
         })
         .unwrap();
     let inner = session.document().children_of(group).unwrap()[0];
