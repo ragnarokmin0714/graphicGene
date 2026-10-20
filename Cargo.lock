@@ -61,7 +61,7 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
 name = "graphicgene-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "graphicgene-core",
  "kurbo",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "graphicgene-import"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "graphicgene-core",
  "imagesize",
@@ -87,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "graphicgene-render"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "graphicgene-core",
  "kurbo",
@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "graphicgene-wasm"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "graphicgene-core",
  "graphicgene-render",
