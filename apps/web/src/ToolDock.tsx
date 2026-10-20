@@ -1,11 +1,12 @@
 import {
   Circle,
+  Frame,
   Hand,
   Hexagon,
   MousePointer,
   MousePointer2,
-  Pencil,
   PenTool,
+  Pencil,
   Pipette,
   Redo2,
   Slash,
@@ -35,6 +36,7 @@ type Props = {
 const TOOLS: { tool: Tool; label: string; icon: React.ReactNode; key?: string; illustrator?: string }[] = [
   { tool: "select", label: "Select", icon: <MousePointer2 />, key: "V" },
   { tool: "direct", label: "Direct select", icon: <MousePointer />, key: "A" },
+  { tool: "artboard", label: "Artboard", icon: <Frame />, key: "Shift O" },
   { tool: "rect", label: "Rectangle", icon: <Square />, key: "R", illustrator: "M" },
   { tool: "ellipse", label: "Ellipse", icon: <Circle />, key: "O", illustrator: "L" },
   { tool: "polygon", label: "Polygon", icon: <Hexagon /> },

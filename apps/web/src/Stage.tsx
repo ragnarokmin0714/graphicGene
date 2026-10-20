@@ -427,7 +427,10 @@ export function Stage({ editor, revision, run, tool, nextFill, view, menu }: Pro
       }}
     >
       <Canvas editor={editor} revision={revision} />
-      {overlay && view.grid && core && <Grid artboard={overlay.artboard.rect} zoom={core.zoom} />}
+      {overlay &&
+        view.grid &&
+        core &&
+        overlay.artboards.map((board) => <Grid key={board.id} artboard={board.rect} zoom={core.zoom} />)}
       {overlay && <OverlayLayer overlay={overlay} />}
       {view.rulers && core && (
         <Rulers zoom={core.zoom} pan={core.pan} width={core.width} height={core.height} />
@@ -560,7 +563,9 @@ function OverlayLayer({ overlay }: { overlay: Overlay }) {
   const { frame, outlines, hover, marquee } = overlay;
   return (
     <>
-      <ArtboardChrome artboard={overlay.artboard} />
+      {overlay.artboards.map((board) => (
+        <ArtboardChrome key={board.id} artboard={board} />
+      ))}
       <svg
         className="pointer-events-none absolute inset-0 overflow-visible"
         width="100%"
@@ -629,24 +634,26 @@ function OverlayLayer({ overlay }: { overlay: Overlay }) {
 }
 
 /**
- * The artboard's name and size above its top-left corner, and the shadow
- * that lifts it off the backdrop. The page itself is painted by the core.
+ * An artboard's name and size above its top-left corner, and the shadow
+ * that lifts it off the backdrop; the one picked with the artboard tool is
+ * outlined. The page itself is painted by the core.
  */
-function ArtboardChrome({ artboard }: { artboard: Overlay["artboard"] }) {
+function ArtboardChrome({ artboard }: { artboard: Overlay["artboards"][number] }) {
   const [x0, y0, x1, y1] = artboard.rect;
   return (
     <>
       <div
-        className="shadow-float pointer-events-none absolute ring-1 ring-black/5"
+        data-artboard={artboard.name}
+        className={`shadow-float pointer-events-none absolute ring-1 ${artboard.selected ? "ring-primary ring-2" : "ring-black/5"}`}
         style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0 }}
       />
       <div
-        className="text-label text-muted-foreground pointer-events-none absolute flex justify-between gap-3 whitespace-nowrap"
+        className={`text-label pointer-events-none absolute flex justify-between gap-3 whitespace-nowrap ${artboard.current ? "text-foreground" : "text-muted-foreground"}`}
         style={{ left: x0, top: y0 - 18, minWidth: x1 - x0 }}
       >
-        <span className="font-medium">Artboard</span>
+        <span className="truncate font-medium">{artboard.name}</span>
         <span className="tabular-nums">
-          {artboard.width} × {artboard.height}
+          {Math.round(artboard.width * 100) / 100} × {Math.round(artboard.height * 100) / 100}
         </span>
       </div>
     </>

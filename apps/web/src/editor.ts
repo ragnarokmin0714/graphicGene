@@ -252,8 +252,20 @@ export type Overlay = {
   pen?: PenOverlay;
   path?: PathOverlay;
   text?: TextOverlay;
-  /** Where the artboard is on screen (x0, y0, x1, y1), and its size in document units. */
-  artboard: { rect: readonly [number, number, number, number]; width: number; height: number };
+  /** The current artboard: where it is on screen (x0, y0, x1, y1), and its size in document units. */
+  artboard: { id: string; name: string; rect: readonly [number, number, number, number]; width: number; height: number };
+  /** Every artboard, on screen, in order: for their names and the grid. */
+  artboards: {
+    id: string;
+    name: string;
+    rect: readonly [number, number, number, number];
+    /** In document units. */
+    width: number;
+    height: number;
+    /** The one the panel's fields and one-artboard exports mean. */
+    current: boolean;
+    selected: boolean;
+  }[];
   /** Lines the drag in progress snapped to, x0, y0, x1, y1 in screen pixels. */
   guides: readonly (readonly [number, number, number, number])[];
 };
@@ -264,6 +276,7 @@ export type GuideAxis = "vertical" | "horizontal";
 /** What the pointer does on the canvas. Session state, kept in the core. */
 export type Tool =
   | "select"
+  | "artboard"
   | "direct"
   | "rect"
   | "ellipse"
@@ -867,16 +880,16 @@ export class EditorHandle {
   }
 
   /** The artwork as SVG text, the size of the artboard; with `selection`, the selection alone, cropped to it. */
-  exportSvg(selection = false): string {
-    return this.inner.exportSvg(selection);
+  exportSvg(selection = false, artboard = ""): string {
+    return this.inner.exportSvg(selection, artboard);
   }
 
   /**
    * The artboard drawn at `scale` pixels per unit, as straight-alpha RGBA
    * for the page to encode; `transparent` leaves out the page. A copy.
    */
-  exportImage(scale: number, transparent: boolean, selection = false): ExportedImage {
-    const image = this.inner.exportImage(scale, transparent, selection);
+  exportImage(scale: number, transparent: boolean, selection = false, artboard = ""): ExportedImage {
+    const image = this.inner.exportImage(scale, transparent, selection, artboard);
     try {
       return {
         width: image.width,
@@ -917,9 +930,29 @@ export class EditorHandle {
     return this.inner.setArtboard(width, height);
   }
 
-  /** The artboard's size in document units. It belongs to the document. */
-  get artboard(): { width: number; height: number } {
-    return { width: this.inner.artboardWidth, height: this.inner.artboardHeight };
+  /** Every artboard, in document units, in order. */
+  artboards(): { id: string; name: string; rect: [number, number, number, number] }[] {
+    return JSON.parse(this.inner.artboards()) as { id: string; name: string; rect: [number, number, number, number] }[];
+  }
+
+  /** Fit every artboard in the view. */
+  zoomToFitAll(): void {
+    this.inner.zoomToFitAll();
+  }
+
+  /** The current artboard's size in document units. It belongs to the document. */
+  get artboard(): { id: string; name: string; width: number; height: number } {
+    return {
+      id: this.inner.artboardId,
+      name: this.inner.artboardName,
+      width: this.inner.artboardWidth,
+      height: this.inner.artboardHeight,
+    };
+  }
+
+  /** Whether an artboard is picked, with the artboard tool: the panel shows it then. */
+  get artboardPicked(): boolean {
+    return this.inner.artboardPicked;
   }
 
   /** A press or a property edit is in progress and the document holds a preview: do not save now. */

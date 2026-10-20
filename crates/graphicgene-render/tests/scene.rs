@@ -133,3 +133,19 @@ fn the_view_scales_and_moves_everything_including_the_artboard() {
     assert_eq!(px(25, 25), (255, 0, 0), "the rect, now 20 px wide from 10");
     assert_eq!(px(35, 35), (255, 255, 255), "the artboard beyond it");
 }
+
+#[test]
+fn every_artboard_is_a_page_under_the_artwork() {
+    use graphicgene_core::geom::Affine;
+    let mut doc = Document::new();
+    let mut board = Node::artboard("Artboard 2", 100.0, 50.0);
+    board.common.transform = Affine::translate((1000.0, 0.0));
+    let boards = doc.boards();
+    let id = doc.insert_detached(board);
+    doc.attach(id, boards, 1).unwrap();
+    let scene = RenderScene::build(&doc).unwrap();
+    let pages: Vec<_> = scene.artboards.iter().map(|a| a.rect).collect();
+    assert_eq!(pages.len(), 2);
+    assert_eq!(pages[1], Rect::new(1000.0, 0.0, 1100.0, 50.0));
+    assert!(scene.items.is_empty(), "a page is not an item");
+}

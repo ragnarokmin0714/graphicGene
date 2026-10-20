@@ -1285,6 +1285,42 @@ try {
   await key("z", { ctrlKey: true });
   check(value("Artboard width") === "800", "each change one undo step");
 
+  section("Several artboards");
+  const boards = () => [...surface().querySelectorAll("[data-artboard]")].map((b) => b.dataset.artboard);
+  check(boards().join() === "Artboard 1", "one artboard to begin with, named on the canvas");
+  await key("O", { shiftKey: true });
+  check(pressed("Artboard") === "true", "Shift+O picks the artboard tool");
+  await drag([-90, -40], [-10, 40]);
+  check(boards().join() === "Artboard 1,Artboard 2", `a drag on empty canvas draws one (${boards()})`);
+  check(value("Artboard width") === "80" && panel().querySelector('input[aria-label="Artboard name"]').value === "Artboard 2", "the panel shows the new artboard");
+  await typeInto("Artboard width", "120");
+  check(status().includes("120 × 80 px"), "and sizes it");
+  const nameField = () => panel().querySelector('input[aria-label="Artboard name"]');
+  await act(async () => {
+    nameField().focus();
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(nameField(), "Icon");
+    nameField().blur();
+  });
+  check(boards().includes("Icon"), `renamed from the panel (${boards()})`);
+  await checkScreen("with a second artboard");
+  // Export each artboard to its own file.
+  const exportTrigger = [...document.querySelectorAll("header button")].find((b) => b.textContent === "Export");
+  await fire(exportTrigger, new window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 5 }));
+  await press([...document.querySelectorAll('[role="menuitemcheckbox"]')].find((i) => i.textContent.startsWith("All artboards")));
+  const boardDownloads = downloads.length;
+  await press([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.startsWith("SVG")));
+  const files = downloads.slice(boardDownloads).map((d) => d.filename);
+  check(files.join() === "graphicgene-Artboard-1.svg,graphicgene-Icon.svg", `All artboards: a file each (${files})`);
+  const iconSvg = await downloads.at(-1).text();
+  check(iconSvg.includes('width="120" height="80" viewBox="-90 -40 120 80"'), "each cut to its artboard");
+  await key("Escape");
+  await key("Delete");
+  check(boards().join() === "Artboard 1", "Delete removes the picked artboard");
+  await key("Delete");
+  check(boards().join() === "Artboard 1", "but never the last");
+  for (let i = 0; i < 4; i++) await key("z", { ctrlKey: true });
+  await key("v");
+
   section("Rulers and guides");
   await key("Escape");
   const ruler = (axis) => surface().querySelector(`[data-ruler="${axis}"]`);
@@ -1627,7 +1663,7 @@ try {
 
   const project = await downloadProject();
   check(
-    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 8,
+    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 9,
     "the project downloads as versioned JSON",
   );
 
@@ -1647,7 +1683,11 @@ try {
     await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
     await wait(50);
   };
+  // A file from before artboards were nodes: one page size, which opens
+  // as the first artboard.
   const small = JSON.parse(project);
+  small.version = 8;
+  delete small.document.boards;
   small.document.artboard = { width: 320, height: 200 };
   await open(new File([JSON.stringify(small)], "small.json", { type: "application/json" }));
   check(status().includes("Opened small.json"), "opening a file loads it");
@@ -1780,7 +1820,7 @@ try {
     "saving suggests the project file's name",
   );
   check(
-    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 8,
+    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 9,
     "and sends the project as raw bytes",
   );
   check(status().includes("Saved graphicgene-project.json"), `the status bar says where it went (${status()})`);

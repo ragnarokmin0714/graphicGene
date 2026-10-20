@@ -1,4 +1,4 @@
-//! PDF export: the artboard as one page of vector artwork, for print.
+//! PDF export: a page of vector artwork per artboard, for print.
 //!
 //! Core does no IO: this returns the file's bytes, and the app layer decides
 //! where they go, as for SVG. The page is the artboard's size with one
@@ -32,31 +32,62 @@ use crate::image::ImageNode;
 use crate::node::{BlendMode, FillRule, LineCap, LineJoin, NodeId, NodeKind, Stroke};
 use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
 
-/// The document as a one-page PDF the size of its artboard.
+/// The document as a PDF of a page per artboard, each its artboard's size.
 pub fn to_pdf(doc: &Document) -> Result<Vec<u8>> {
-    let artboard = doc.artboard();
+    let areas: Vec<crate::geom::Rect> = doc.artboards().into_iter().map(|b| b.rect).collect();
+    to_pdf_of(doc, &areas)
+}
+
+/// The document as a PDF of a page for each of `areas`, on the page: the
+/// artboards, or one area cut to a selection. Pictures, shadings and
+/// graphics states are written once, shared by every page.
+pub fn to_pdf_of(doc: &Document, areas: &[crate::geom::Rect]) -> Result<Vec<u8>> {
     let mut pdf = Pdf::default();
-    // Objects 1 to 4 are the catalog, the page tree, the page and its
-    // content, written last, once the resources the content uses are known.
-    for _ in 0..4 {
+    // Objects 1 and 2 are the catalog and the page tree; then each page
+    // and its content, written once the resources they use are known.
+    for _ in 0..2 {
         pdf.reserve();
     }
+    let slots: Vec<(usize, usize)> = areas
+        .iter()
+        .map(|_| (pdf.reserve(), pdf.reserve()))
+        .collect();
     let mut page = Page::default();
-    // PDF's y runs up from the bottom; the document's runs down from the top.
-    let _ = writeln!(page.content, "1 0 0 -1 0 {} cm", number(artboard.height));
-    for &child in doc.children_of(doc.root())? {
-        page.node(
-            doc,
-            &mut pdf,
-            child,
-            Affine::IDENTITY,
-            1.0,
-            BlendMode::Normal,
-        )?;
+    let mut contents = Vec::with_capacity(areas.len());
+    for area in areas {
+        page.content.clear();
+        // PDF's y runs up from the page's bottom; the document's runs down
+        // from wherever the artboard is.
+        let _ = writeln!(
+            page.content,
+            "1 0 0 -1 {} {} cm",
+            number(-area.x0),
+            number(area.y0 + area.height())
+        );
+        for &child in doc.children_of(doc.root())? {
+            page.node(
+                doc,
+                &mut pdf,
+                child,
+                Affine::IDENTITY,
+                1.0,
+                BlendMode::Normal,
+            )?;
+        }
+        contents.push(std::mem::take(&mut page.content));
     }
 
     pdf.set(1, b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
-    pdf.set(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec());
+    let kids: Vec<String> = slots.iter().map(|(p, _)| format!("{p} 0 R")).collect();
+    pdf.set(
+        2,
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            slots.len()
+        )
+        .into_bytes(),
+    );
     let mut resources = String::from("<<");
     for (kind, entries) in [
         ("ExtGState", &page.states),
@@ -73,16 +104,18 @@ pub fn to_pdf(doc: &Document) -> Result<Vec<u8>> {
         resources.push_str(" >>");
     }
     resources.push_str(" >>");
-    pdf.set(
-        3,
-        format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources {resources} /Contents 4 0 R >>",
-            number(artboard.width),
-            number(artboard.height)
-        )
-        .into_bytes(),
-    );
-    pdf.set(4, stream("", page.content.as_bytes()));
+    for ((area, (page_id, content_id)), content) in areas.iter().zip(&slots).zip(contents) {
+        pdf.set(
+            *page_id,
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources {resources} /Contents {content_id} 0 R >>",
+                number(area.width()),
+                number(area.height())
+            )
+            .into_bytes(),
+        );
+        pdf.set(*content_id, stream("", content.as_bytes()));
+    }
     Ok(pdf.finish())
 }
 
@@ -180,6 +213,7 @@ impl Page {
             own => own,
         };
         match &node.kind {
+            NodeKind::Artboard(_) => {}
             NodeKind::Group(group) => {
                 let mut children = &group.children[..];
                 let clip = doc.clip_child(id);

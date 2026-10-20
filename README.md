@@ -48,7 +48,8 @@ them.
 | Gradient ends | With one shape filled with a gradient selected, drag its two dots to move where the gradient starts and ends (`Shift`: steps of 45°) |
 | `Alt`+drag | Move a copy, leaving the original — with Select or Direct select; `Alt` may go down or up during the drag, what is held at the release decides |
 | Arrow keys | Nudge 1px, 10px with `Shift` |
-| Nothing selected | The properties panel shows the artboard: type its width and height, or pick a preset |
+| `Shift O`: Artboard tool | Drag on empty canvas to add an artboard; drag one to move it with the artwork on it; Delete removes it (never the last). The picked artboard — or, with nothing picked, the one you are working on — shows in the panel: its name, width and height, or a preset. `Ctrl/⌘ Alt 0` fits every artboard |
+| Nothing selected | The properties panel shows the current artboard: type its width and height, or pick a preset |
 | Pathfinder, in the properties panel | With two shapes or more selected: Unite, Minus front, Intersect, Exclude — as Illustrator's. The result keeps its curves and takes the place and look of the top shape (the back one's for Minus front); groups take part as their shapes. Keys can be given on the shortcuts page |
 | Properties panel | The buttons at the top align the selection — several layers with each other, one with the artboard — or space three or more out evenly. Type a value and press `Enter`; `↑` `↓` step it (`Shift` for 10); drag a field's label sideways to scrub; `Esc` puts back what was being typed or scrubbed |
 | Colour swatch | Opens a picker: drag in the square or along the hue and opacity strips, or pick a preset |
@@ -70,7 +71,7 @@ them.
 | `Ctrl/⌘ O`, `Ctrl/⌘ Shift E` | Open a project file or an SVG, export SVG |
 | `Ctrl/⌘ Shift P`, or the picture button | Place a picture (PNG, JPEG, or anything the browser shows, kept as PNG) in the middle of the view; pasting a screenshot or dropping a picture file on the window does the same. It moves, scales and turns like any layer, and is saved and exported with the document |
 | SVG from other programs | Open it as a document, paste its markup, or drop the file on the window to add it to this one. Shapes, groups, fills, strokes, gradients and embedded PNG and JPEG pictures come in; text, other pictures, clipping paths, masks, filters and patterns are left out for now, and the status bar says which |
-| Export menu | SVG; PDF for print — one page the artboard's size, a pixel to a point, text as outlines; or PNG at 1×, 2× or 3×, with or without the white page. Tick *Selection only* to export just the selected layers, cropped to them |
+| Export menu | SVG; PDF for print — one page the artboard's size, a pixel to a point, text as outlines; or PNG at 1×, 2× or 3×, with or without the white page. Tick *Selection only* to export just the selected layers, cropped to them, or *All artboards* for an SVG or PNG of each. A PDF has a page per artboard |
 
 ## How it is built
 

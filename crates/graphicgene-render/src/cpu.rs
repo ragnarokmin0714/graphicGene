@@ -195,11 +195,12 @@ struct Painter<'a> {
 
 impl Painter<'_> {
     /// Everything reaching into `area` (device pixels), back to front: the
-    /// artboard, then the items and layers.
+    /// artboards, then the items and layers.
     fn scene(&mut self, scene: &RenderScene, area: Bounds, canvas: &mut PixmapMut) {
-        if let Some(artboard) = scene.artboard
-            && intersects(device_area(self.view, artboard.rect), area)
-        {
+        for artboard in &scene.artboards {
+            if !intersects(device_area(self.view, artboard.rect), area) {
+                continue;
+            }
             let mut paint = Paint {
                 anti_alias: true,
                 ..Default::default()

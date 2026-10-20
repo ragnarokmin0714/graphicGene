@@ -157,23 +157,15 @@ capture to lose; both now have checks that act as a browser does.
 ## v0.10 — everyday editing · in progress
 
 Chosen on 2026-10-20, while the browser pass of v0.6–v0.9 waits: the gaps
-an Illustrator user meets daily. Several artboards waits on the model
-decision (nodes, Figma-style, behaving like Illustrator's for now, is the
-proposal).
+an Illustrator user meets daily. For several artboards Roger accepted the
+proposal: artboards as nodes, behaving like Illustrator's for now, so they
+can become Figma-style frames later without another format change.
 
 | Item | What it needs |
 |---|---|
 | ~~Pathfinder~~ | **Done 2026-10-20** (branch `feat/everyday-editing`). Unite, Minus front, Intersect, Exclude, as Illustrator's, from the properties panel with two shapes or more. `linesweeper` does the geometry on kurbo's curves, so results keep their curves; evaluated against textbook areas (within 0.01%, kurbo's circle being the difference) and 2.7 ms for two 400-curve shapes. Each shape is settled first — open paths closed, even-odd made into plain contours. In the main module it cost 64 KB gzipped, so it is `graphicgene-pathfinder`, a module fetched on first use (115 KB gzipped, `opt-level = "z"`), with the rules in the core's `boolean.rs`. One undo step; the result takes the top shape's look (the back one's for Minus front) and place. |
 | ~~Text that wraps~~ | **Done 2026-10-20.** `TextNode::width`: lines break greedily to fit — after spaces, which hang past the edge, and either side of a CJK character, never before closing punctuation such as ，。」; a word wider than the box breaks inside it. Dragging with the text tool draws a box of that width (Illustrator's area type), a click still makes text that grows; the Text section switches between *Auto width* and *Fixed width* and sets the width. The text field wraps at the same width while typing. Format 8. |
-
-## Next — not scheduled
-
-What is left of the 2026-10-20 list, for Roger to pick from with whatever
-his browser pass turns up.
-
-| Item | What it needs |
-|---|---|
-| Several artboards | More than one per document, each exported on its own. Not started: the artboard is one `Size` on the document today, and several means artboards becoming nodes or a list beside the tree — a format change to decide on its own. |
+| ~~Several artboards~~ | **Done 2026-10-20.** `NodeKind::Artboard` (width, height; placed by a translation), under the document's own artboard root beside the layer tree — so layers, hit-testing, Select All and the layer panel stay about artwork, as Illustrator keeps artboards apart — with ids, undo and saving as any node. A file from before version 9 opens with its page as "Artboard 1"; the last artboard is never deleted. The artboard tool (`Shift O`) draws one on empty canvas, picks one, and moves it with the top-level artwork wholly on it (Illustrator's default). The current artboard — picked, else the one under the selection, else the last picked, else the first — is what the panel's name and size fields, the status bar, `Shift 1` and a one-artboard export mean; `Ctrl Alt 0` fits them all. The renderer draws a page per artboard; snapping and align (one layer to its own artboard) see all of them. SVG and PNG export the current artboard, or each to its own file with *All artboards*; PDF writes a page per artboard. Format 9. Owed: the Artboards panel — a list to reorder, as Illustrator's — and resizing an artboard by its handles; for now the panel sets the size. |
 
 ## Later
 

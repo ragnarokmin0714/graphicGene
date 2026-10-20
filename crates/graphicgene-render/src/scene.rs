@@ -85,8 +85,9 @@ pub struct RenderScene {
     /// What the canvas is cleared to before drawing — the backdrop around
     /// the artboard. `None` is transparent.
     pub background: Option<LinearRgba>,
-    /// Taken from the document on every rebuild.
-    pub artboard: Option<Artboard>,
+    /// The pages, drawn under the artwork; taken from the document on every
+    /// rebuild.
+    pub artboards: Vec<Artboard>,
     /// Draw every item as a hairline of its path, unfilled — Illustrator's
     /// outline view, for finding shapes under others. Per-viewer, like
     /// `background`: a renderer reads it, the document never holds it.
@@ -162,6 +163,11 @@ impl RenderScene {
         }
         let mut region = empty_bounds();
         for &changed in &changes.nodes {
+            // An artboard moved or resized: rare enough to redraw it all.
+            if doc.is_artboard(changed) {
+                self.rebuild(doc)?;
+                return Ok(Damage::Everything);
+            }
             if !doc.contains(changed) || !doc.is_attached(changed) {
                 continue;
             }
@@ -212,11 +218,14 @@ impl RenderScene {
         self.index.clear();
         self.layers.clear();
         self.layer_index.clear();
-        let size = doc.artboard();
-        self.artboard = Some(Artboard {
-            rect: Rect::new(0.0, 0.0, size.width, size.height),
-            fill: LinearRgba::WHITE,
-        });
+        self.artboards = doc
+            .artboards()
+            .into_iter()
+            .map(|board| Artboard {
+                rect: board.rect,
+                fill: LinearRgba::WHITE,
+            })
+            .collect();
         self.visit(doc, doc.root(), Affine::IDENTITY, 1.0)
     }
 
@@ -495,7 +504,7 @@ fn item(
             pending = image.is_none().then_some(Paint::Solid(PICTURE_PENDING));
             (&picture, &pending, FillRule::NonZero, None)
         }
-        NodeKind::Group(_) => return None,
+        NodeKind::Group(_) | NodeKind::Artboard(_) => return None,
     };
     let reach = stroke.map_or(0.0, |s: Stroke| s.width * STROKE_REACH);
     let paint_box = match &coloured {

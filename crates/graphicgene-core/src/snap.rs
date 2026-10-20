@@ -81,8 +81,11 @@ impl Snapper {
                 GuideAxis::Horizontal => snapper.ys.push(line),
             }
         }
-        let size = doc.artboard();
-        snapper.add(Rect::new(0.0, 0.0, size.width, size.height));
+        for board in doc.artboards() {
+            if !moving.contains(&board.id) {
+                snapper.add(board.rect);
+            }
+        }
         for id in doc.walk() {
             let node = doc.get(id)?;
             if matches!(node.kind, NodeKind::Group(_)) || !is_shown(doc, id)? {

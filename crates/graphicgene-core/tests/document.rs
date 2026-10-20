@@ -205,8 +205,23 @@ fn the_artboard_is_saved_and_older_files_get_the_default() {
     let back = Project::from_json(&text).unwrap().document;
     assert_eq!(back.artboard(), Size::new(1920.0, 1080.0));
 
-    // A v0.1 file, written before the artboard was recorded.
+    // Before version 9 a document had no artboards, only a page size; and
+    // a v0.1 file, written before even that was recorded, had none at all.
     let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let document = value["document"].as_object_mut().unwrap();
+    document.remove("boards");
+    document.insert(
+        "artboard".into(),
+        serde_json::json!({"width": 640.0, "height": 480.0}),
+    );
+    let v8 = Project::from_json(&value.to_string()).unwrap().document;
+    assert_eq!(
+        v8.artboard(),
+        Size::new(640.0, 480.0),
+        "its page becomes an artboard"
+    );
+    assert_eq!(v8.artboards().len(), 1);
+    assert_eq!(v8.artboards()[0].name, "Artboard 1");
     value["document"]
         .as_object_mut()
         .unwrap()

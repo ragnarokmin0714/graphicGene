@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use slotmap::SlotMap;
 
 use crate::error::{CoreError, Result};
-use crate::geom::{Affine, BezPath, Bounds, Size, empty_bounds, union};
+use crate::geom::{Affine, BezPath, Bounds, Point, Rect, Size, empty_bounds, union};
 use crate::image::{Bitmap, StoredImage};
 use crate::node::{Node, NodeId, NodeKind};
 
@@ -29,6 +29,14 @@ pub struct StoredFont {
     pub data: Vec<u8>,
 }
 
+/// One artboard, as the rest of the core asks for it: on the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Artboard {
+    pub id: NodeId,
+    pub name: String,
+    pub rect: Rect,
+}
+
 /// The artboard every v0.1 document was drawn on, and the size of a new one.
 pub const DEFAULT_ARTBOARD: Size = Size::new(800.0, 600.0);
 
@@ -36,10 +44,17 @@ pub const DEFAULT_ARTBOARD: Size = Size::new(800.0, 600.0);
 pub struct Document {
     nodes: SlotMap<NodeId, Node>,
     root: NodeId,
-    /// The page the artwork is laid out on, from (0, 0), in document units.
-    /// Files from before it was recorded were all drawn on the default.
-    #[serde(default = "default_artboard")]
-    artboard: Size,
+    /// The root of the artboards: a group holding one artboard node per
+    /// page, in order, beside the layer tree rather than in it — the
+    /// layers, hit-testing and selecting all are about artwork. Missing
+    /// from files before version 9; `ensure_artboards` makes it then.
+    #[serde(default)]
+    boards: Option<NodeId>,
+    /// The one page of files before version 9, from (0, 0): read, to make
+    /// it the first artboard, and never written again. Files from before
+    /// it was recorded were all drawn on the default.
+    #[serde(rename = "artboard", default = "default_artboard", skip_serializing)]
+    legacy_artboard: Size,
     /// Ruler guides. They draw nothing, so changing them redraws nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     guides: Vec<crate::guides::Guideline>,
@@ -96,28 +111,132 @@ impl Document {
     pub fn new() -> Self {
         let mut nodes = SlotMap::with_key();
         let root = nodes.insert(Node::group("Root"));
-        Self {
+        let mut doc = Self {
             nodes,
             root,
-            artboard: DEFAULT_ARTBOARD,
+            boards: None,
+            legacy_artboard: DEFAULT_ARTBOARD,
             guides: Vec::new(),
             images: BTreeMap::new(),
             fonts: BTreeMap::new(),
             changes: Changes::everything(),
             structure_version: 0,
-        }
+        };
+        doc.ensure_artboards();
+        doc
     }
 
-    /// A new, empty document on an artboard of the given size.
+    /// A new, empty document on one artboard of the given size.
     pub fn with_artboard(artboard: Size) -> Self {
-        Self {
-            artboard,
+        let mut doc = Self {
+            legacy_artboard: artboard,
             ..Self::new()
+        };
+        doc.boards = None;
+        doc.ensure_artboards();
+        doc
+    }
+
+    /// Give a document its artboard root and at least one artboard: a new
+    /// one, or one read from a file before version 9, whose single page
+    /// becomes "Artboard 1".
+    pub fn ensure_artboards(&mut self) {
+        let boards = match self.boards.filter(|&b| self.nodes.contains_key(b)) {
+            Some(boards) => boards,
+            None => {
+                let boards = self.nodes.insert(Node::group("Artboards"));
+                self.boards = Some(boards);
+                boards
+            }
+        };
+        let empty = self.nodes[boards]
+            .children()
+            .is_none_or(<[NodeId]>::is_empty);
+        if empty {
+            let size = self.legacy_artboard;
+            let board = self
+                .nodes
+                .insert(Node::artboard("Artboard 1", size.width, size.height));
+            self.nodes[board].common.parent = Some(boards);
+            if let Some(children) = self.nodes[boards].children_mut() {
+                children.push(board);
+            }
         }
     }
 
+    /// The artboard root: what new artboards are attached to.
+    pub fn boards(&self) -> NodeId {
+        self.boards.expect("every document has its artboards")
+    }
+
+    /// Every artboard, in order, with its place on the page.
+    pub fn artboards(&self) -> Vec<Artboard> {
+        let Some(children) = self
+            .boards
+            .and_then(|b| self.nodes.get(b))
+            .and_then(Node::children)
+        else {
+            return Vec::new();
+        };
+        children
+            .iter()
+            .filter_map(|&id| {
+                let node = self.nodes.get(id)?;
+                let NodeKind::Artboard(board) = &node.kind else {
+                    return None;
+                };
+                let origin = node.common.transform.translation();
+                Some(Artboard {
+                    id,
+                    name: node.common.name.clone(),
+                    rect: Rect::new(
+                        origin.x,
+                        origin.y,
+                        origin.x + board.width,
+                        origin.y + board.height,
+                    ),
+                })
+            })
+            .collect()
+    }
+
+    /// The first artboard: where a new document's artwork goes, and what
+    /// a page that shows one artboard shows.
+    pub fn primary_artboard(&self) -> Artboard {
+        self.artboards().into_iter().next().unwrap_or(Artboard {
+            id: self.root,
+            name: String::new(),
+            rect: Rect::from_origin_size(Point::ZERO, DEFAULT_ARTBOARD),
+        })
+    }
+
+    /// The first artboard's size: all most documents have.
     pub fn artboard(&self) -> Size {
-        self.artboard
+        self.primary_artboard().rect.size()
+    }
+
+    /// The artboard `area` is on: the one holding its centre, else the one
+    /// it overlaps most, else the first.
+    pub fn artboard_for(&self, area: Bounds) -> Artboard {
+        let boards = self.artboards();
+        let centre = area.center();
+        if let Some(board) = boards.iter().find(|b| b.rect.contains(centre)) {
+            return board.clone();
+        }
+        boards
+            .iter()
+            .map(|b| (b.rect.intersect(area).area().max(0.0), b))
+            .filter(|(overlap, _)| *overlap > 0.0)
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or_else(|| self.primary_artboard(), |(_, b)| b.clone())
+    }
+
+    /// Whether `id` is an artboard.
+    pub fn is_artboard(&self, id: NodeId) -> bool {
+        matches!(
+            self.nodes.get(id).map(|n| &n.kind),
+            Some(NodeKind::Artboard(_))
+        )
     }
 
     pub fn guides(&self) -> &[crate::guides::Guideline] {
@@ -126,12 +245,6 @@ impl Document {
 
     pub(crate) fn guides_mut(&mut self) -> &mut Vec<crate::guides::Guideline> {
         &mut self.guides
-    }
-
-    /// A new artboard size. Rare enough that everything is redrawn.
-    pub(crate) fn set_artboard(&mut self, size: Size) {
-        self.artboard = size;
-        self.changes.everything = true;
     }
 
     pub fn root(&self) -> NodeId {
@@ -437,7 +550,13 @@ impl Document {
     /// Detached-but-live nodes are what undo depends on, so this must only run
     /// when the undo history is being discarded (save, close, explicit purge).
     pub fn purge_unreachable(&mut self) {
-        let reachable: std::collections::HashSet<NodeId> = self.walk().into_iter().collect();
+        let mut reachable: std::collections::HashSet<NodeId> = self.walk().into_iter().collect();
+        if let Some(boards) = self.boards {
+            reachable.insert(boards);
+            if let Some(children) = self.nodes.get(boards).and_then(Node::children) {
+                reachable.extend(children.iter().copied());
+            }
+        }
         self.nodes.retain(|id, _| reachable.contains(&id));
         let shown: BTreeSet<String> = self
             .nodes

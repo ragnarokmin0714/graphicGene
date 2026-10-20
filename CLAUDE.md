@@ -267,9 +267,11 @@ The document lives in Rust. React renders a view of it and sends commands back.
 React must never hold authoritative document state — the moment it does, the web
 and desktop apps drift apart and the core stops being the product.
 
-That includes the artboard: its size is `Document::artboard`, saved in the
-file, and the web app reads it from the core (`editor.artboard`). The
-800 × 600 in `App.tsx` only seeds a brand-new document.
+That includes the artboards: nodes under the document's own artboard root
+(`Document::artboards`), not among the layers, saved in the file; the web
+app reads the current one from the core (`editor.artboard`,
+`Session::current_artboard`). The 800 × 600 in `App.tsx` only seeds a
+brand-new document.
 
 The view — zoom and pan — is per-viewer state like the selection: never
 saved, never undone. Its maths is `graphicgene_core::view` (zoom about a

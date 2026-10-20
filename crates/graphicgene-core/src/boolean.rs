@@ -168,6 +168,6 @@ fn shapes_in(doc: &Document, id: NodeId) -> Result<Option<Vec<Operand>>> {
             }
             Ok(Some(all))
         }
-        NodeKind::Text(_) | NodeKind::Image(_) => Ok(None),
+        NodeKind::Text(_) | NodeKind::Image(_) | NodeKind::Artboard(_) => Ok(None),
     }
 }

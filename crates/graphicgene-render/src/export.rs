@@ -38,10 +38,20 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
-/// The artboard at `scale` pixels per document unit. With `transparent`,
-/// the page itself is left out and only the artwork drawn.
+/// The first artboard at `scale` pixels per document unit. With
+/// `transparent`, the page itself is left out and only the artwork drawn.
 pub fn image(doc: &Document, scale: f64, transparent: bool) -> Result<Image, RenderError> {
-    let artboard = doc.artboard();
+    image_of(doc, doc.primary_artboard().rect, scale, transparent)
+}
+
+/// `area` of the page — an artboard — at `scale` pixels per document unit.
+pub fn image_of(
+    doc: &Document,
+    area: Rect,
+    scale: f64,
+    transparent: bool,
+) -> Result<Image, RenderError> {
+    let artboard = area.size();
     let (width, height) = (artboard.width * scale, artboard.height * scale);
     let (w, h) = (width.round(), height.round());
     let fits = scale.is_finite()
@@ -57,14 +67,15 @@ pub fn image(doc: &Document, scale: f64, transparent: bool) -> Result<Image, Ren
     let mut scene = RenderScene::build(doc)?;
     scene.background = None;
     if transparent {
-        scene.artboard = None;
+        scene.artboards.clear();
     }
     let mut pixmap = Pixmap::new(w, h).ok_or(RenderError::BadTargetSize {
         width: w,
         height: h,
     })?;
     // Exactly onto the pixel grid, even where the scaled size was rounded.
-    let view = Affine::scale_non_uniform(w as f64 / artboard.width, h as f64 / artboard.height);
+    let view = Affine::scale_non_uniform(w as f64 / artboard.width, h as f64 / artboard.height)
+        * Affine::translate((-area.x0, -area.y0));
     let whole = Rect::new(0.0, 0.0, w.into(), h.into());
     CpuRenderer::new().render(&scene, view, whole, &mut pixmap)?;
 

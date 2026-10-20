@@ -42,6 +42,8 @@ pub enum Tool {
     Eyedropper,
     /// Drags the view; the shell pans, so the session ignores its presses.
     Hand,
+    /// Draws, picks and moves artboards (see `session/artboard.rs`).
+    Artboard,
 }
 
 /// The selection handle under a press, as the shell's hit-test found it.
@@ -80,6 +82,8 @@ pub(super) enum Route {
     /// The text tool on empty space: a drag draws a text box of that
     /// width, a click starts text that grows; see `pointer_up`.
     TextBox,
+    /// The artboard tool's press: drawing one, or moving one.
+    Artboard,
 }
 
 impl Session {
@@ -91,6 +95,17 @@ impl Session {
     /// is finished, point editing stopped.
     pub fn set_tool(&mut self, tool: Tool) -> Result<()> {
         self.end_interaction()?;
+        // Artboards are picked with their own tool, and only with it.
+        if self.tool == Tool::Artboard && tool != Tool::Artboard {
+            let kept: Vec<NodeId> = self
+                .selection
+                .ids()
+                .iter()
+                .copied()
+                .filter(|&id| !self.document.is_artboard(id))
+                .collect();
+            self.selection.set(kept);
+        }
         self.tool = tool;
         Ok(())
     }
@@ -116,6 +131,12 @@ impl Session {
             self.tool = Tool::Select;
         }
         if self.tool == Tool::Hand {
+            return Ok(());
+        }
+        if self.tool == Tool::Artboard {
+            self.artboard_press(point)?;
+            self.route = Some(Route::Artboard);
+            self.last_route = Some(Route::Artboard);
             return Ok(());
         }
         let route = if self.tool == Tool::Text {
@@ -196,6 +217,7 @@ impl Session {
                     *end = point;
                 }
             }
+            Some(Route::Artboard) => self.artboard_move(point)?,
             None if self.tool == Tool::Pen => return Ok(self.pen_hover(point, at.pick_tolerance)),
             None if matches!(self.tool, Tool::Select | Tool::Direct) && self.mode().is_none() => {
                 return self.hover(point, at.hit_tolerance);
@@ -229,6 +251,10 @@ impl Session {
                 }
                 false
             }
+            Some(Route::Artboard) => {
+                self.artboard_release()?;
+                false
+            }
             Some(Route::Tap) | None => false,
         };
         // The pencil stays in hand: one stroke is rarely the drawing.
@@ -247,6 +273,7 @@ impl Session {
                 self.cancel_gesture()?;
             }
             Some(Route::TextBox) => self.text_box = None,
+            Some(Route::Artboard) => self.artboard_cancel()?,
             Some(Route::Pen | Route::Tap) | None => {}
         }
         Ok(())

@@ -20,15 +20,22 @@ use crate::node::{BlendMode, Effects, FillRule, LineCap, LineJoin, NodeId, NodeK
 use crate::paint::{GradientKind, Paint};
 use crate::shape::Primitive;
 
-/// The document as an SVG file the size of its artboard.
+/// The document as an SVG file of its first artboard.
 pub fn to_svg(doc: &Document) -> Result<String> {
-    let artboard = doc.artboard();
-    let (w, h) = (number(artboard.width), number(artboard.height));
+    to_svg_of(doc, doc.primary_artboard().rect)
+}
+
+/// The document as an SVG file of `area` — an artboard, on the page: its
+/// size, and a viewBox onto it, so the artwork keeps its coordinates.
+/// Whatever lies outside it is still written, and simply not in view.
+pub fn to_svg_of(doc: &Document, area: crate::geom::Rect) -> Result<String> {
+    let (w, h) = (number(area.width()), number(area.height()));
+    let (x, y) = (number(area.x0), number(area.y0));
     let mut out = String::new();
     // Writing to a String cannot fail; the results below are ignored for that reason.
     let _ = writeln!(
         out,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}">"#
     );
     let mut gradients = 0;
     for &child in doc.children_of(doc.root())? {
@@ -80,6 +87,7 @@ fn write_node(
     }
 
     match &node.kind {
+        NodeKind::Artboard(_) => {}
         NodeKind::Group(group) => {
             let mut children = &group.children[..];
             if let Some(clip) = doc.clip_child(id) {

@@ -261,7 +261,11 @@ fn saving_drops_detached_nodes_and_loading_resets_the_session() {
         other.document().is_attached(kept),
         "ids survive the round trip"
     );
-    assert_eq!(other.document().len(), 2, "root and the one live node");
+    assert_eq!(
+        other.document().len(),
+        4,
+        "root, the artboards' root, the artboard, and the one live node"
+    );
 
     assert!(other.load("{ not json").is_err());
     assert!(

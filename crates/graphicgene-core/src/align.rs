@@ -10,7 +10,7 @@
 use crate::command::Command;
 use crate::doc::Document;
 use crate::error::Result;
-use crate::geom::{Affine, Bounds, Rect, Vec2};
+use crate::geom::{Affine, Bounds, Vec2};
 use crate::gesture::world_delta_command;
 use crate::layers;
 use crate::node::NodeId;
@@ -45,10 +45,8 @@ pub fn align_command(doc: &Document, ids: &[NodeId], how: Align) -> Result<Optio
     let boxes = boxes(doc, ids)?;
     let target = match boxes.as_slice() {
         [] => return Ok(None),
-        [_] => {
-            let size = doc.artboard();
-            Rect::new(0.0, 0.0, size.width, size.height)
-        }
+        // One layer aligns to the artboard it is on.
+        [(_, b)] => doc.artboard_for(*b).rect,
         _ => boxes
             .iter()
             .map(|&(_, b)| b)

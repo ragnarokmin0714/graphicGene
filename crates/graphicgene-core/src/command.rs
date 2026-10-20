@@ -111,8 +111,9 @@ pub enum Command {
         id: NodeId,
         style: TextStyle,
     },
-    /// The artboard's width and height.
+    /// An artboard's width and height.
     SetArtboard {
+        id: NodeId,
         size: Size,
     },
     /// All the ruler guides at once.
@@ -234,7 +235,7 @@ impl Command {
                 let slot = match &mut node.kind {
                     NodeKind::Vector(v) => &mut v.fill,
                     NodeKind::Text(t) => &mut t.fill,
-                    NodeKind::Group(_) | NodeKind::Image(_) => {
+                    NodeKind::Group(_) | NodeKind::Image(_) | NodeKind::Artboard(_) => {
                         return Err(CoreError::NotAVector(*id));
                     }
                 };
@@ -255,9 +256,10 @@ impl Command {
                             stroke: previous,
                         })
                     }
-                    NodeKind::Group(_) | NodeKind::Text(_) | NodeKind::Image(_) => {
-                        Err(CoreError::NotAVector(*id))
-                    }
+                    NodeKind::Group(_)
+                    | NodeKind::Text(_)
+                    | NodeKind::Image(_)
+                    | NodeKind::Artboard(_) => Err(CoreError::NotAVector(*id)),
                 }
             }
 
@@ -278,9 +280,10 @@ impl Command {
                             },
                         })
                     }
-                    NodeKind::Group(_) | NodeKind::Text(_) | NodeKind::Image(_) => {
-                        Err(CoreError::NotAVector(*id))
-                    }
+                    NodeKind::Group(_)
+                    | NodeKind::Text(_)
+                    | NodeKind::Image(_)
+                    | NodeKind::Artboard(_) => Err(CoreError::NotAVector(*id)),
                 }
             }
 
@@ -289,10 +292,17 @@ impl Command {
                 Ok(Command::SetGuides { guides: previous })
             }
 
-            Command::SetArtboard { size } => {
-                let previous = doc.artboard();
-                doc.set_artboard(*size);
-                Ok(Command::SetArtboard { size: previous })
+            Command::SetArtboard { id, size } => {
+                let NodeKind::Artboard(board) = &mut doc.get_mut(*id)?.kind else {
+                    return Err(CoreError::NotAVector(*id));
+                };
+                let previous = Size::new(board.width, board.height);
+                board.width = size.width;
+                board.height = size.height;
+                Ok(Command::SetArtboard {
+                    id: *id,
+                    size: previous,
+                })
             }
 
             Command::SetShape {
@@ -404,7 +414,8 @@ impl Command {
             | Command::SetTextWidth { id, .. }
             | Command::SetTextStyle { id, .. } => Some(*id),
             Command::Batch(commands) => commands.first().and_then(Command::target),
-            Command::SetArtboard { .. } | Command::SetGuides { .. } => None,
+            Command::SetArtboard { id, .. } => Some(*id),
+            Command::SetGuides { .. } => None,
         }
     }
 }

@@ -18,6 +18,7 @@
 //! One interaction at a time: starting anything else — a press, undo, a new
 //! selection — first abandons a property edit left open, as it does a drag.
 
+mod artboard;
 mod image;
 mod text;
 mod tools;
@@ -213,6 +214,11 @@ pub struct Session {
     /// Bumped when pictures may have come in without pixels; see
     /// `images_version`.
     images_version: u64,
+    /// The artboard last picked with the artboard tool; see
+    /// `current_artboard`.
+    active_artboard: Option<NodeId>,
+    /// The artboard tool's press in progress.
+    artboard_drag: Option<artboard::ArtboardDrag>,
     /// The text tool's press on empty space, where the pointer is now, and
     /// the colour the text will take: a text box being drawn.
     text_box: Option<(Point, Point, LinearRgba)>,
@@ -471,6 +477,8 @@ impl Session {
                     NodeKind::Vector(_) => LayerKind::Vector,
                     NodeKind::Text(_) => LayerKind::Text,
                     NodeKind::Image(_) => LayerKind::Image,
+                    // Never in the layer tree: artboards have their own root.
+                    NodeKind::Artboard(_) => LayerKind::Group,
                 },
                 visible: node.common.visible,
                 locked: node.common.locked,
@@ -574,12 +582,20 @@ impl Session {
         if self.selection.is_empty() {
             return Ok(false);
         }
-        let commands = self
+        // A document keeps one artboard at least: with every one selected,
+        // the first stays.
+        let boards = self.document.artboards();
+        let all_boards = boards.iter().all(|b| self.selection.contains(b.id));
+        let commands: Vec<Command> = self
             .selection
             .ids()
             .iter()
+            .filter(|&&id| !(all_boards && boards.first().is_some_and(|b| b.id == id)))
             .map(|&id| Command::Detach { id })
             .collect();
+        if commands.is_empty() {
+            return Ok(false);
+        }
         self.execute(Command::Batch(commands))?;
         self.selection.clear();
         self.hover = None;
@@ -1547,7 +1563,8 @@ impl Session {
                 .gesture
                 .as_ref()
                 .and_then(Gesture::marquee_rect)
-                .or_else(|| self.text_box.map(|(a, b, _)| Rect::from_points(a, b))),
+                .or_else(|| self.text_box.map(|(a, b, _)| Rect::from_points(a, b)))
+                .or_else(|| self.artboard_being_drawn()),
             locked: self.selection_locked()?,
             gesture: self.gesture.as_ref().map(Gesture::label),
             guides: self.gesture.as_ref().map_or([None; 2], Gesture::guides),
@@ -1583,8 +1600,34 @@ impl Session {
         }))
     }
 
-    /// The artboard's size, each side kept to 1 – 100 000 units. One undo
-    /// step; false if it is that size already.
+    /// The artboard being worked on: the one selected, else the one the
+    /// selection is on, else the one last picked with the artboard tool,
+    /// else the first. What the panel's artboard fields, the status bar
+    /// and exports of one artboard mean.
+    pub fn current_artboard(&self) -> Result<crate::doc::Artboard> {
+        let doc = &self.document;
+        if let Some(&id) = self.selection.ids().iter().find(|&&id| doc.is_artboard(id))
+            && let Some(board) = doc.artboards().into_iter().find(|b| b.id == id)
+        {
+            return Ok(board);
+        }
+        let mut area = crate::geom::empty_bounds();
+        for &id in self.selection.ids() {
+            area = crate::geom::union(area, doc.world_bounds(id)?);
+        }
+        if !crate::geom::is_empty_bounds(area) {
+            return Ok(doc.artboard_for(area));
+        }
+        if let Some(id) = self.active_artboard
+            && let Some(board) = doc.artboards().into_iter().find(|b| b.id == id)
+        {
+            return Ok(board);
+        }
+        Ok(doc.primary_artboard())
+    }
+
+    /// The current artboard's size, each side kept to 1 – 100 000 units.
+    /// One undo step; false if it is that size already.
     pub fn set_artboard(&mut self, width: f64, height: f64) -> Result<bool> {
         self.end_interaction()?;
         let side = |v: f64| {
@@ -1595,10 +1638,11 @@ impl Session {
             }
         };
         let size = Size::new(side(width), side(height));
-        if size == self.document.artboard() {
+        let board = self.current_artboard()?;
+        if !self.document.is_artboard(board.id) || size == board.rect.size() {
             return Ok(false);
         }
-        self.execute(Command::SetArtboard { size })?;
+        self.execute(Command::SetArtboard { id: board.id, size })?;
         Ok(true)
     }
 

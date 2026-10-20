@@ -25,11 +25,14 @@ type Props = {
   onPlace: () => void;
   onDownload: () => void;
   /** With `selection`, the exports are of the selected layers alone, cropped to them. */
-  onExportSvg: (selection: boolean) => void;
+  /** With `all`, one file for each artboard; else the current one's. */
+  onExportSvg: (selection: boolean, all: boolean) => void;
+  /** A page per artboard, always. */
   onExportPdf: (selection: boolean) => void;
   /** `scale` pixels per document unit; `transparent` leaves out the white page. */
-  onExportPng: (scale: number, transparent: boolean, selection: boolean) => void;
+  onExportPng: (scale: number, transparent: boolean, selection: boolean, all: boolean) => void;
   hasSelection: boolean;
+  artboardCount: number;
   keymap: Keymap;
   onKeymap: (keymap: Keymap) => void;
   /** Open the shortcuts page. */
@@ -48,6 +51,7 @@ export function Header({
   onExportPdf,
   onExportPng,
   hasSelection,
+  artboardCount,
   keymap,
   onKeymap,
   onShortcuts,
@@ -57,6 +61,9 @@ export function Header({
   const [selectionOnly, setSelectionOnly] = useState(false);
   // Only while there is a selection; the tick waits for the next one.
   const selection = selectionOnly && hasSelection;
+  const [allBoards, setAllBoards] = useState(false);
+  // Each artboard, while there are several and not just the selection.
+  const all = allBoards && artboardCount > 1 && !selection;
   return (
     <header className="bg-card h-bar flex shrink-0 items-center gap-1 border-b px-3">
       <Logo className="size-5" />
@@ -96,7 +103,7 @@ export function Header({
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="min-w-52">
-            <DropdownMenuItem onSelect={() => onExportSvg(selection)}>
+            <DropdownMenuItem onSelect={() => onExportSvg(selection, all)}>
               SVG
               <DropdownMenuShortcut>
                 {MOD} {SHIFT} E
@@ -108,7 +115,7 @@ export function Header({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {PNG_SCALES.map((scale) => (
-              <DropdownMenuItem key={scale} onSelect={() => onExportPng(scale, transparent, selection)}>
+              <DropdownMenuItem key={scale} onSelect={() => onExportPng(scale, transparent, selection, all)}>
                 PNG
                 <DropdownMenuShortcut>{scale}×</DropdownMenuShortcut>
               </DropdownMenuItem>
@@ -129,6 +136,14 @@ export function Header({
               onSelect={(event) => event.preventDefault()}
             >
               Selection only
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={all}
+              disabled={artboardCount < 2 || selection}
+              onCheckedChange={(checked) => setAllBoards(checked === true)}
+              onSelect={(event) => event.preventDefault()}
+            >
+              All artboards, a file each
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>

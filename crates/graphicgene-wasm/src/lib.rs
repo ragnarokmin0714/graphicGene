@@ -151,15 +151,57 @@ impl Editor {
         self.session.set_artboard(width, height).map_err(to_js)
     }
 
-    /// The artboard's size in document units.
+    /// The current artboard's size in document units (see
+    /// `Session::current_artboard`).
     #[wasm_bindgen(getter, js_name = artboardWidth)]
     pub fn artboard_width(&self) -> f64 {
-        self.session.document().artboard().width
+        self.current_rect().width()
     }
 
     #[wasm_bindgen(getter, js_name = artboardHeight)]
     pub fn artboard_height(&self) -> f64 {
-        self.session.document().artboard().height
+        self.current_rect().height()
+    }
+
+    /// The current artboard's id and name.
+    #[wasm_bindgen(getter, js_name = artboardId)]
+    pub fn artboard_id(&self) -> String {
+        self.session
+            .current_artboard()
+            .map_or_else(|_| String::new(), |b| encode_id(b.id))
+    }
+
+    #[wasm_bindgen(getter, js_name = artboardName)]
+    pub fn artboard_name(&self) -> String {
+        self.session
+            .current_artboard()
+            .map_or_else(|_| String::new(), |b| b.name)
+    }
+
+    /// Whether an artboard is picked: the panel then shows it, not the artwork.
+    #[wasm_bindgen(getter, js_name = artboardPicked)]
+    pub fn artboard_picked(&self) -> bool {
+        let doc = self.session.document();
+        self.session
+            .selection()
+            .ids()
+            .iter()
+            .any(|&id| doc.is_artboard(id))
+    }
+
+    /// Every artboard, as JSON: `[{id, name, rect: [x0, y0, x1, y1]}]` in
+    /// document units, in order.
+    pub fn artboards(&self) -> Result<String, JsError> {
+        let list: Vec<Value> = self
+            .session
+            .document()
+            .artboards()
+            .into_iter()
+            .map(|b| {
+                json!({"id": encode_id(b.id), "name": b.name, "rect": [b.rect.x0, b.rect.y0, b.rect.x1, b.rect.y1]})
+            })
+            .collect();
+        to_json(&Value::Array(list))
     }
 
     // ---- The view ------------------------------------------------------------------
@@ -234,6 +276,21 @@ impl Editor {
     #[wasm_bindgen(js_name = zoomToFit)]
     pub fn zoom_to_fit(&mut self) {
         self.fit(MAX_ZOOM);
+    }
+
+    /// Fit every artboard in the view: Illustrator's Fit All in Window.
+    #[wasm_bindgen(js_name = zoomToFitAll)]
+    pub fn zoom_to_fit_all(&mut self) {
+        let all = self
+            .session
+            .document()
+            .artboards()
+            .into_iter()
+            .map(|b| b.rect)
+            .reduce(|a, b| a.union(b));
+        if let Some(area) = all {
+            self.view.fit(area, FIT_PADDING, MAX_ZOOM);
+        }
     }
 
     /// Set zoom and pan exactly, as when restoring a view.
@@ -355,25 +412,29 @@ impl Editor {
         if self.shell_viewport {
             self.fit(1.0);
         } else {
-            let artboard = self.session.document().artboard();
+            let artboard = self.session.document().primary_artboard().rect;
             self.view = View::new(
-                artboard.width.ceil() as u32,
-                artboard.height.ceil() as u32,
+                artboard.width().ceil() as u32,
+                artboard.height().ceil() as u32,
                 1.0,
             );
+            self.view.set(1.0, Vec2::new(-artboard.x0, -artboard.y0));
         }
         self.sync_pixmap()
     }
 
-    /// The artwork as SVG, the size of the artboard — or, with
-    /// `selection`, of the selection alone, cropped to it.
+    /// The artwork as SVG, of one artboard — `artboard`, by id, or the
+    /// current one when it is empty — or, with `selection`, the selection
+    /// alone, cropped to it.
     #[wasm_bindgen(js_name = exportSvg)]
-    pub fn export_svg(&self, selection: bool) -> Result<String, JsError> {
-        graphicgene_core::svg::to_svg(&*self.exported(selection)?).map_err(to_js)
+    pub fn export_svg(&self, selection: bool, artboard: &str) -> Result<String, JsError> {
+        let doc = self.exported(selection)?;
+        let area = self.export_area(&doc, selection, artboard)?;
+        graphicgene_core::svg::to_svg_of(&doc, area).map_err(to_js)
     }
 
-    /// The artboard as a one-page PDF, for print; with `selection`, the
-    /// selection alone on a page its size.
+    /// A PDF for print, a page per artboard, as Illustrator saves one; with
+    /// `selection`, the selection alone on a page its size.
     #[wasm_bindgen(js_name = exportPdf)]
     pub fn export_pdf(&mut self, selection: bool) -> Result<Vec<u8>, JsError> {
         // Text goes out as outlines: lay out what has not been yet.
@@ -381,22 +442,44 @@ impl Editor {
         graphicgene_core::pdf::to_pdf(&*self.exported(selection)?).map_err(to_js)
     }
 
-    /// The artboard drawn at `scale` pixels per document unit, for the page
-    /// to encode — the browser's PNG encoder is free, one in the wasm is
-    /// not. With `transparent`, without the white page; with `selection`,
-    /// the selection alone, cropped to it. An export is not a frame, so its
-    /// pixels cross the boundary as a copy.
+    /// One artboard — `artboard`, or the current one — drawn at `scale`
+    /// pixels per document unit, for the page to encode: the browser's PNG
+    /// encoder is free, one in the wasm is not. With `transparent`, without
+    /// the white page; with `selection`, the selection alone, cropped to
+    /// it. An export is not a frame, so its pixels cross as a copy.
     #[wasm_bindgen(js_name = exportImage)]
     pub fn export_image(
         &self,
         scale: f64,
         transparent: bool,
         selection: bool,
+        artboard: &str,
     ) -> Result<ExportedImage, JsError> {
-        let image =
-            graphicgene_render::export::image(&*self.exported(selection)?, scale, transparent)
-                .map_err(|e| JsError::new(&e.to_string()))?;
+        let doc = self.exported(selection)?;
+        let area = self.export_area(&doc, selection, artboard)?;
+        let image = graphicgene_render::export::image_of(&doc, area, scale, transparent)
+            .map_err(|e| JsError::new(&e.to_string()))?;
         Ok(ExportedImage(image))
+    }
+
+    /// The area an export of one artboard covers.
+    fn export_area(
+        &self,
+        doc: &Document,
+        selection: bool,
+        artboard: &str,
+    ) -> Result<Rect, JsError> {
+        if selection {
+            // The selection's own document has one artboard, cut to it.
+            return Ok(doc.primary_artboard().rect);
+        }
+        if !artboard.is_empty() {
+            let id = self.id(artboard)?;
+            if let Some(board) = doc.artboards().into_iter().find(|b| b.id == id) {
+                return Ok(board.rect);
+            }
+        }
+        Ok(self.current_rect())
     }
 
     /// What an export draws: the document, or its selection as a document
@@ -1082,6 +1165,7 @@ impl Editor {
             Tool::Text => "text",
             Tool::Eyedropper => "eyedropper",
             Tool::Hand => "hand",
+            Tool::Artboard => "artboard",
         }
         .to_owned()
     }
@@ -1102,6 +1186,7 @@ impl Editor {
             "text" => Tool::Text,
             "eyedropper" => Tool::Eyedropper,
             "hand" => Tool::Hand,
+            "artboard" => Tool::Artboard,
             _ => {
                 return Err(JsError::new(
                     "tool is select, direct, rect, ellipse, polygon, star, line, pen, pencil, \
@@ -1403,8 +1488,42 @@ impl Editor {
     pub fn overlay(&mut self) -> Result<String, JsError> {
         self.session.layout().map_err(to_js)?;
         let overlay = self.session.overlay().map_err(to_js)?;
-        let artboard = self.session.document().artboard();
-        to_json(&overlay_json(&overlay, self.view.to_screen(), artboard))
+        let to_screen = self.view.to_screen();
+        let mut value = overlay_json(&overlay, to_screen);
+        // The pages, for their names and the grid; the current one first
+        // as `artboard`, which the page reads for the status bar.
+        let current = self.session.current_artboard().map_err(to_js)?;
+        let selected = self.session.selection().ids();
+        let screen = |r: Rect| {
+            let r = to_screen.transform_rect_bbox(r);
+            [r.x0, r.y0, r.x1, r.y1]
+        };
+        value["artboard"] = json!({
+            "id": encode_id(current.id),
+            "name": current.name,
+            "rect": screen(current.rect),
+            "width": current.rect.width(),
+            "height": current.rect.height(),
+        });
+        value["artboards"] = self
+            .session
+            .document()
+            .artboards()
+            .into_iter()
+            .map(|b| {
+                json!({
+                    "id": encode_id(b.id),
+                    "name": b.name,
+                    "rect": screen(b.rect),
+                    "width": b.rect.width(),
+                    "height": b.rect.height(),
+                    "current": b.id == current.id,
+                    "selected": selected.contains(&b.id),
+                })
+            })
+            .collect::<Vec<_>>()
+            .into();
+        to_json(&value)
     }
 }
 
@@ -1456,11 +1575,18 @@ impl Editor {
         Point::new(size.width / 2.0, size.height / 2.0)
     }
 
+    /// Fit the current artboard in the view.
     fn fit(&mut self, max_zoom: f64) {
-        let artboard = self.session.document().artboard();
-        let area = Rect::new(0.0, 0.0, artboard.width, artboard.height);
+        let area = self.current_rect();
         self.view.fit(area, FIT_PADDING, max_zoom);
         self.fit_pending = false;
+    }
+
+    fn current_rect(&self) -> Rect {
+        self.session.current_artboard().map_or_else(
+            |_| self.session.document().primary_artboard().rect,
+            |b| b.rect,
+        )
     }
 
     /// Match the pixmap to the viewport, dropping the pixels if it changes.
@@ -1473,7 +1599,7 @@ impl Editor {
     }
 }
 
-fn overlay_json(overlay: &Overlay, to_screen: Affine, artboard: Size) -> Value {
+fn overlay_json(overlay: &Overlay, to_screen: Affine) -> Value {
     let point = |p: Point| {
         let s = to_screen * p;
         [s.x, s.y]
@@ -1513,11 +1639,6 @@ fn overlay_json(overlay: &Overlay, to_screen: Affine, artboard: Size) -> Value {
             .flatten()
             .map(|g| line(&(g.from, g.to)))
             .collect::<Vec<_>>(),
-        "artboard": {
-            "rect": rect(Rect::new(0.0, 0.0, artboard.width, artboard.height)),
-            "width": artboard.width,
-            "height": artboard.height,
-        },
     });
     // Each guide where it crosses the screen: an x for a vertical one, a y
     // for a horizontal one.

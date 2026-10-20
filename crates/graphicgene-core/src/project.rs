@@ -43,7 +43,11 @@ use crate::error::{CoreError, Result};
 /// - 8: text boxes of a fixed width, their lines wrapping (v0.10). An
 ///   older build refuses an 8 rather than set such text on one long line
 ///   and drop the width on saving.
-pub const FORMAT_VERSION: u32 = 8;
+/// - 9: artboards — nodes under the document's own artboard root, any
+///   number of them, each placed and sized (v0.10). A file from before is
+///   read with its one page as "Artboard 1"; an older build refuses a 9
+///   rather than lose every artboard but one.
+pub const FORMAT_VERSION: u32 = 9;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
@@ -82,6 +86,9 @@ impl Project {
                 supported: FORMAT_VERSION,
             });
         }
-        Ok(serde_json::from_str(text)?)
+        let mut project: Project = serde_json::from_str(text)?;
+        // Before version 9 the page was one size, not artboards.
+        project.document.ensure_artboards();
+        Ok(project)
     }
 }

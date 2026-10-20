@@ -18,7 +18,7 @@ fn vectors(imported: &Imported) -> Vec<(String, VectorNode)> {
         match &node.kind {
             NodeKind::Vector(v) => out.push((node.common.name.clone(), v.clone())),
             NodeKind::Group(g) => stack.extend(g.children.iter().rev()),
-            NodeKind::Text(_) | NodeKind::Image(_) => {}
+            NodeKind::Text(_) | NodeKind::Image(_) | NodeKind::Artboard(_) => {}
         }
     }
     out

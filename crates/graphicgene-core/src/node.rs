@@ -297,6 +297,20 @@ pub enum NodeKind {
     Text(TextNode),
     /// A placed picture (see `image.rs`).
     Image(ImageNode),
+    /// A page the artwork is laid out on (see `Document::artboards`).
+    Artboard(ArtboardNode),
+}
+
+/// An artboard: a page of `width` × `height` from its own origin, placed by
+/// its transform, which only ever moves it. It draws white, under all the
+/// artwork, and is what exports cut the page to. Artboards are nodes, with
+/// ids and undo like any other, but sit under the document's own artboard
+/// root rather than among the layers — Illustrator's artboards, laid out so
+/// that they can one day hold layers, as Figma's frames do.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ArtboardNode {
+    pub width: f64,
+    pub height: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -354,17 +368,33 @@ impl Node {
         }
     }
 
+    pub fn artboard(name: impl Into<String>, width: f64, height: f64) -> Self {
+        Self {
+            common: NodeCommon {
+                name: name.into(),
+                ..Default::default()
+            },
+            kind: NodeKind::Artboard(ArtboardNode { width, height }),
+        }
+    }
+
     pub fn children(&self) -> Option<&[NodeId]> {
         match &self.kind {
             NodeKind::Group(g) => Some(&g.children),
-            NodeKind::Vector(_) | NodeKind::Text(_) | NodeKind::Image(_) => None,
+            NodeKind::Vector(_)
+            | NodeKind::Text(_)
+            | NodeKind::Image(_)
+            | NodeKind::Artboard(_) => None,
         }
     }
 
     pub fn children_mut(&mut self) -> Option<&mut Vec<NodeId>> {
         match &mut self.kind {
             NodeKind::Group(g) => Some(&mut g.children),
-            NodeKind::Vector(_) | NodeKind::Text(_) | NodeKind::Image(_) => None,
+            NodeKind::Vector(_)
+            | NodeKind::Text(_)
+            | NodeKind::Image(_)
+            | NodeKind::Artboard(_) => None,
         }
     }
 
@@ -375,6 +405,7 @@ impl Node {
             NodeKind::Vector(v) => Some(v.path.bounding_box()),
             NodeKind::Text(t) => Some(t.bounds()),
             NodeKind::Image(i) => Some(i.bounds()),
+            NodeKind::Artboard(a) => Some(Bounds::new(0.0, 0.0, a.width, a.height)),
             NodeKind::Group(_) => None,
         }
     }

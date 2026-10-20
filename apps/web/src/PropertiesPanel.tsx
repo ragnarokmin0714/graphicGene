@@ -85,8 +85,9 @@ type Props = PropertyActions &
     /** From the core, identity-stable while unchanged; null with nothing selected. */
     properties: Properties | null;
     /** The artboard's size, shown — and set — when nothing is selected. */
-    artboard: { width: number; height: number };
+    artboard: { id: string; name: string; width: number; height: number };
     onArtboard: (width: number, height: number) => void;
+    onRenameArtboard: (id: string, name: string) => void;
     /** Families of the fonts the document brought, offered after the bundled ones. */
     fonts: string[];
     /** Pick a font file to add to the document. */
@@ -154,7 +155,11 @@ export const PropertiesPanel = memo(function PropertiesPanel({ properties, ...ac
         <Sections properties={properties} {...actions} />
       ) : (
         <>
-          <ArtboardSection artboard={actions.artboard} onArtboard={actions.onArtboard} />
+          <ArtboardSection
+            artboard={actions.artboard}
+            onArtboard={actions.onArtboard}
+            onRename={actions.onRenameArtboard}
+          />
           <EmptyState />
         </>
       )}
@@ -842,9 +847,11 @@ function PaintSection({
 function ArtboardSection({
   artboard,
   onArtboard,
+  onRename,
 }: {
-  artboard: { width: number; height: number };
+  artboard: { id: string; name: string; width: number; height: number };
   onArtboard: (width: number, height: number) => void;
+  onRename: (id: string, name: string) => void;
 }) {
   const pending = useRef<{ width: number; height: number } | null>(null);
   const side = (key: "width" | "height") => ({
@@ -865,6 +872,24 @@ function ArtboardSection({
   });
   return (
     <Section title="Artboard">
+      <input
+        // A new artboard, a fresh field: what it shows comes from the core.
+        key={`${artboard.id} ${artboard.name}`}
+        aria-label="Artboard name"
+        defaultValue={artboard.name}
+        className={`${FIELD} w-full px-2`}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") {
+            event.currentTarget.value = artboard.name;
+            event.currentTarget.blur();
+          }
+        }}
+        onBlur={(event) => {
+          const name = event.currentTarget.value.trim();
+          if (name && name !== artboard.name) onRename(artboard.id, name);
+        }}
+      />
       <div className="grid grid-cols-2 gap-1.5">
         <NumberField name="Artboard width" label="W" value={artboard.width} min={1} precision={0} {...side("width")} />
         <NumberField

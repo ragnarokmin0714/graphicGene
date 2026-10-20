@@ -33,7 +33,7 @@ import { useViewPrefs } from "@/useViewPrefs";
  * The artboard for a brand-new document. After that the size belongs to the
  * document — a loaded file brings its own — so it is read back from the core.
  */
-const NEW_ARTBOARD = { width: 800, height: 600 };
+const NEW_ARTBOARD = { id: "", name: "Artboard 1", width: 800, height: 600 };
 const PROJECT_FILE = "graphicgene-project.json";
 const SVG_FILE = "graphicgene.svg";
 const PNG_FILE = "graphicgene.png";
@@ -62,7 +62,9 @@ function hintFor(tool: Tool, mode: EditorMode | null): string | null {
     case "ellipse":
       return "Drag to draw · Shift for equal sides · Alt from the centre";
     case "text":
-      return "Click to add text · Click text to type into it";
+      return "Click to add text · Drag a box for text that wraps · Click text to type into it";
+    case "artboard":
+      return "Drag on empty canvas to draw an artboard · Drag one to move it, with the artwork on it · Delete removes it";
     case "direct":
       return "Click a shape to edit its points, inside groups too · Drag a point, or the shape";
     case "eyedropper":
@@ -521,9 +523,18 @@ export function App() {
   // With `selection`, the selected layers alone, cropped to what they paint.
   const named = (file: string, selection: boolean) => (selection ? file.replace(".", "-selection.") : file);
 
-  const exportSvg = (selection = false) => {
-    const svg = run((editor) => editor.exportSvg(selection));
-    if (svg !== undefined) deliver(named(SVG_FILE, selection), svg, "image/svg+xml");
+  /** Which artboards an export of one at a time covers: the current one, or each. */
+  const exportBoards = (all: boolean, selection: boolean) =>
+    all && !selection ? (core?.artboards() ?? []).map((b) => ({ id: b.id, name: b.name })) : [null];
+  /** "graphicgene-Artboard-2.svg": an artboard's name, safe in a file name. */
+  const boardFile = (file: string, board: { name: string } | null) =>
+    board ? file.replace(".", `-${board.name.trim().replace(/[\s/\\:*?"<>|]+/g, "-")}.`) : file;
+
+  const exportSvg = (selection = false, all = false) => {
+    for (const board of exportBoards(all, selection)) {
+      const svg = run((editor) => editor.exportSvg(selection, board?.id ?? ""));
+      if (svg !== undefined) deliver(boardFile(named(SVG_FILE, selection), board), svg, "image/svg+xml");
+    }
   };
 
   const exportPdf = (selection: boolean) => {
@@ -533,14 +544,16 @@ export function App() {
     deliver(named(PDF_FILE, selection), blob, "application/pdf");
   };
 
-  const exportPng = (scale: number, transparent: boolean, selection: boolean) => {
-    const image = run((editor) => editor.exportImage(scale, transparent, selection));
-    if (!image) return;
-    const file = named(PNG_FILE, selection);
-    const filename = scale === 1 ? file : file.replace(".png", `@${scale}x.png`);
-    encodePng(image)
-      .then((png) => deliver(filename, png, "image/png"))
-      .catch(() => setNotice("Could not encode a PNG"));
+  const exportPng = (scale: number, transparent: boolean, selection: boolean, all = false) => {
+    for (const board of exportBoards(all, selection)) {
+      const image = run((editor) => editor.exportImage(scale, transparent, selection, board?.id ?? ""));
+      if (!image) continue;
+      const file = boardFile(named(PNG_FILE, selection), board);
+      const filename = scale === 1 ? file : file.replace(".png", `@${scale}x.png`);
+      encodePng(image)
+        .then((png) => deliver(filename, png, "image/png"))
+        .catch(() => setNotice("Could not encode a PNG"));
+    }
   };
 
   /** Switching tools finishes a pen path or point editing in progress. */
@@ -591,6 +604,9 @@ export function App() {
       { id: "tool.direct", key: "a", run: () => changeTool("direct") },
       { id: "tool.eyedropper", key: "i", run: () => changeTool("eyedropper") },
       { id: "tool.hand", key: "h", run: () => changeTool("hand") },
+      { id: "tool.artboard", key: "o", shift: true, run: () => changeTool("artboard") },
+      // Illustrator's Fit All in Window.
+      { id: "view.fitAll", code: "Digit0", mod: true, alt: true, run: () => run((editor) => editor.zoomToFitAll()) },
       { id: "tool.rect", key: "r", run: () => changeTool("rect") },
       { id: "tool.ellipse", key: "o", run: () => changeTool("ellipse") },
       // Illustrator's letters for the same tools; free in both sets.
@@ -681,6 +697,7 @@ export function App() {
           onExportSvg={exportSvg}
           onExportPdf={exportPdf}
           hasSelection={selectionCount > 0}
+          artboardCount={core?.artboards().length ?? 1}
           onExportPng={exportPng}
           keymap={keymap}
           onKeymap={setKeymap}
@@ -777,9 +794,11 @@ export function App() {
             />
           </section>
           <PropertiesPanel
-            properties={properties}
+            // A picked artboard shows itself, not the artwork's fields.
+            properties={core?.artboardPicked ? null : properties}
             artboard={artboard}
             onArtboard={onArtboard}
+            onRenameArtboard={(id, name) => layerActions.rename(id, name)}
             fonts={documentFamilies}
             onAddFont={() => fontInput.current?.click()}
             {...propertyActions}

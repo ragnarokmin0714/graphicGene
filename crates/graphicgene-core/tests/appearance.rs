@@ -30,7 +30,7 @@ fn paint(session: &Session, id: NodeId) -> (Option<Paint>, Option<Stroke>) {
     match &session.document().get(id).unwrap().kind {
         NodeKind::Vector(v) => (v.fill.clone(), v.stroke),
         NodeKind::Text(t) => (t.fill.clone(), None),
-        NodeKind::Group(_) | NodeKind::Image(_) => (None, None),
+        NodeKind::Group(_) | NodeKind::Image(_) | NodeKind::Artboard(_) => (None, None),
     }
 }
 

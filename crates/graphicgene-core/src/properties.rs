@@ -360,7 +360,7 @@ impl Look {
     fn of(node: &Node) -> Self {
         match &node.kind {
             // A picture has nothing to set but what every layer has.
-            NodeKind::Group(_) | NodeKind::Image(_) => Look::Group,
+            NodeKind::Group(_) | NodeKind::Image(_) | NodeKind::Artboard(_) => Look::Group,
             NodeKind::Vector(v) => Look::Vector {
                 fill: v.fill.clone(),
                 stroke: v.stroke,

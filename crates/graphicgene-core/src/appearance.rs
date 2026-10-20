@@ -35,7 +35,7 @@ impl Appearance {
                 fill: t.fill.clone(),
                 stroke: None,
             }),
-            NodeKind::Group(_) | NodeKind::Image(_) => None,
+            NodeKind::Group(_) | NodeKind::Image(_) | NodeKind::Artboard(_) => None,
         })
     }
 }
