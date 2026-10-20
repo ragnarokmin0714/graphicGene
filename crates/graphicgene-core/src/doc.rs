@@ -94,6 +94,12 @@ impl Document {
         self.artboard
     }
 
+    /// A new artboard size. Rare enough that everything is redrawn.
+    pub(crate) fn set_artboard(&mut self, size: Size) {
+        self.artboard = size;
+        self.changes.everything = true;
+    }
+
     pub fn root(&self) -> NodeId {
         self.root
     }

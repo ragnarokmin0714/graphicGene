@@ -111,6 +111,12 @@ impl Editor {
         self.pixmap.height()
     }
 
+    /// Resize the artboard, one undo step; false if it is that size already.
+    #[wasm_bindgen(js_name = setArtboard)]
+    pub fn set_artboard(&mut self, width: f64, height: f64) -> Result<bool, JsError> {
+        self.session.set_artboard(width, height).map_err(to_js)
+    }
+
     /// The artboard's size in document units.
     #[wasm_bindgen(getter, js_name = artboardWidth)]
     pub fn artboard_width(&self) -> f64 {

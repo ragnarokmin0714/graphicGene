@@ -113,7 +113,8 @@ what it needs and what it builds on; none is started.
 
 | Item | What it needs |
 |---|---|
-| Artboard size, and several artboards | Set the artboard's size (presets and free); later more than one per document, each exported on its own. The document already stores its artboard size; nothing sets it yet. |
+| ~~Artboard size~~ | **Done 2026-10-20.** `Command::SetArtboard`, one undo step; with nothing selected the properties panel shows the size, typed or scrubbed, and presets (A4, Letter, HD, social posts, phone, desktop). The whole canvas is redrawn: rare enough not to bother with damage. |
+| Several artboards | More than one per document, each exported on its own. Not started: the artboard is one `Size` on the document today, and several means artboards becoming nodes or a list beside the tree — a format change to decide on its own. |
 | Rulers and guides | Rulers along the canvas edges; drag a guide out of one; layers snap to guides through `core::snap`. |
 | Grid | A grid shown under the artwork, with snapping to it as a switch. |
 

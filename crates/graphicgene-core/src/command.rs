@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::doc::Document;
 use crate::error::{CoreError, Result};
-use crate::geom::{Affine, BezPath};
+use crate::geom::{Affine, BezPath, Size};
 use crate::node::{Node, NodeId, NodeKind, Stroke};
 use crate::paint::Paint;
 use crate::shape::Primitive;
@@ -84,6 +84,10 @@ pub enum Command {
     SetTextStyle {
         id: NodeId,
         style: TextStyle,
+    },
+    /// The artboard's width and height.
+    SetArtboard {
+        size: Size,
     },
     /// Several commands as one undo step — a drag that moves five nodes, or a
     /// delete of the whole selection. All or nothing: if one fails, the ones
@@ -217,6 +221,12 @@ impl Command {
                 }
             }
 
+            Command::SetArtboard { size } => {
+                let previous = doc.artboard();
+                doc.set_artboard(*size);
+                Ok(Command::SetArtboard { size: previous })
+            }
+
             Command::SetShape {
                 id,
                 path,
@@ -297,6 +307,7 @@ impl Command {
             | Command::SetText { id, .. }
             | Command::SetTextStyle { id, .. } => Some(*id),
             Command::Batch(commands) => commands.first().and_then(Command::target),
+            Command::SetArtboard { .. } => None,
         }
     }
 }

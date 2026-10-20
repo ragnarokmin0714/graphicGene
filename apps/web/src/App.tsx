@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SWATCHES } from "@/color";
@@ -175,6 +175,11 @@ export function App() {
       onCancel: () => run((editor) => editor.cancelProperty()),
       onSet: (change) => run((editor) => editor.setProperty(change)),
     }),
+    [run],
+  );
+
+  const onArtboard = useCallback(
+    (width: number, height: number) => run((editor) => editor.setArtboard(width, height)),
     [run],
   );
 
@@ -488,7 +493,13 @@ export function App() {
               keymap={keymap}
             />
           </section>
-          <PropertiesPanel properties={properties} {...propertyActions} {...arrangeActions} />
+          <PropertiesPanel
+            properties={properties}
+            artboard={artboard}
+            onArtboard={onArtboard}
+            {...propertyActions}
+            {...arrangeActions}
+          />
         </main>
 
         <StatusBar

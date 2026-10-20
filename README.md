@@ -46,6 +46,7 @@ them.
 | Gradient ends | With one shape filled with a gradient selected, drag its two dots to move where the gradient starts and ends (`Shift`: steps of 45°) |
 | `Alt`+drag | Move a copy, leaving the original — with Select or Direct select; `Alt` may go down or up during the drag, what is held at the release decides |
 | Arrow keys | Nudge 1px, 10px with `Shift` |
+| Nothing selected | The properties panel shows the artboard: type its width and height, or pick a preset |
 | Properties panel | The buttons at the top align the selection — several layers with each other, one with the artboard — or space three or more out evenly. Type a value and press `Enter`; `↑` `↓` step it (`Shift` for 10); drag a field's label sideways to scrub; `Esc` puts back what was being typed or scrubbed |
 | Colour swatch | Opens a picker: drag in the square or along the hue and opacity strips, or pick a preset |
 | Layers panel | Double-click a name to rename it; the eye and lock on a row hide and lock it; drag rows to reorder, onto the middle of a group to put them inside; right-click for more |

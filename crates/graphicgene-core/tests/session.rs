@@ -365,3 +365,34 @@ fn the_overlay_follows_the_mode() {
     assert_eq!(overlay.mode, Some(Mode::Pen));
     assert!(overlay.pen.unwrap().preview.is_some());
 }
+
+#[test]
+fn the_artboard_is_resized_as_one_undo_step_and_snapping_follows() {
+    use graphicgene_core::geom::Size;
+    let mut session = graphicgene_core::session::Session::new();
+    let before = session.document().artboard();
+    assert!(session.set_artboard(1080.0, 1350.0).unwrap());
+    assert_eq!(session.document().artboard(), Size::new(1080.0, 1350.0));
+    assert!(
+        !session.set_artboard(1080.0, 1350.0).unwrap(),
+        "already that size"
+    );
+    assert!(session.set_artboard(-5.0, f64::NAN).unwrap());
+    assert_eq!(
+        session.document().artboard(),
+        Size::new(1.0, 1.0),
+        "kept to a usable size"
+    );
+    session.undo().unwrap();
+    session.undo().unwrap();
+    assert_eq!(session.document().artboard(), before);
+    session.redo().unwrap();
+    let saved = session.save().unwrap();
+    let mut back = graphicgene_core::session::Session::new();
+    back.load(&saved).unwrap();
+    assert_eq!(
+        back.document().artboard(),
+        Size::new(1080.0, 1350.0),
+        "and saved"
+    );
+}

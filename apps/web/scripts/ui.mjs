@@ -1176,6 +1176,21 @@ try {
   for (let i = 0; i < 5; i++) await key("z", { ctrlKey: true });
   check(layerCount() === layersBeforeShapes, "five undo steps take it all back");
 
+  section("Artboard");
+  await key("Escape");
+  await key("Escape");
+  check(value("Artboard width") === "800" && value("Artboard height") === "600", "with nothing selected, the artboard's size shows");
+  await typeInto("Artboard width", "1000");
+  check(document.body.textContent.includes("1000 × 600"), "typing a width resizes the artboard");
+  // Radix opens a menu on pointerdown, not on click.
+  await fire(button("Artboard presets"), new window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 5 }));
+  await press([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === "A4"));
+  check(value("Artboard width") === "595" && value("Artboard height") === "842", "a preset sets both sides");
+  await checkScreen("on an A4 artboard");
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  check(value("Artboard width") === "800", "each change one undo step");
+
   section("Files");
   // Radix opens a menu on pointerdown, not on click.
   const exportAs = async (label) => {

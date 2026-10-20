@@ -1394,6 +1394,25 @@ impl Session {
         }))
     }
 
+    /// The artboard's size, each side kept to 1 – 100 000 units. One undo
+    /// step; false if it is that size already.
+    pub fn set_artboard(&mut self, width: f64, height: f64) -> Result<bool> {
+        self.end_interaction()?;
+        let side = |v: f64| {
+            if v.is_finite() {
+                v.clamp(1.0, 100_000.0)
+            } else {
+                1.0
+            }
+        };
+        let size = Size::new(side(width), side(height));
+        if size == self.document.artboard() {
+            return Ok(false);
+        }
+        self.execute(Command::SetArtboard { size })?;
+        Ok(true)
+    }
+
     /// Whether moving and drawing snap to other layers and the artboard.
     pub fn snapping(&self) -> bool {
         !self.snapping_off

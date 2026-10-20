@@ -751,6 +751,11 @@ export class EditorHandle {
     return this.inner.height;
   }
 
+  /** Resize the artboard: one undo step; false if it is that size already. */
+  setArtboard(width: number, height: number): boolean {
+    return this.inner.setArtboard(width, height);
+  }
+
   /** The artboard's size in document units. It belongs to the document. */
   get artboard(): { width: number; height: number } {
     return { width: this.inner.artboardWidth, height: this.inner.artboardHeight };

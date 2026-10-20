@@ -21,7 +21,7 @@ import {
   TextAlignStart,
   UnfoldVertical,
 } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -68,7 +68,23 @@ type Props = PropertyActions &
   ArrangeActions & {
     /** From the core, identity-stable while unchanged; null with nothing selected. */
     properties: Properties | null;
+    /** The artboard's size, shown — and set — when nothing is selected. */
+    artboard: { width: number; height: number };
+    onArtboard: (width: number, height: number) => void;
   };
+
+/** Sizes people start from, in document units (CSS px; print sizes at 72 per inch). */
+const ARTBOARD_PRESETS: { label: string; width: number; height: number }[] = [
+  { label: "A4", width: 595, height: 842 },
+  { label: "US Letter", width: 612, height: 792 },
+  { label: "Full HD 1920 × 1080", width: 1920, height: 1080 },
+  { label: "HD 1280 × 720", width: 1280, height: 720 },
+  { label: "Square post 1080 × 1080", width: 1080, height: 1080 },
+  { label: "Portrait post 1080 × 1350", width: 1080, height: 1350 },
+  { label: "Story 1080 × 1920", width: 1080, height: 1920 },
+  { label: "Phone 390 × 844", width: 390, height: 844 },
+  { label: "Desktop 1440 × 1024", width: 1440, height: 1024 },
+];
 
 /** The align buttons, in the order design tools lay them out. */
 const ALIGN_BUTTONS: { how: Alignment; label: string; icon: React.ReactNode }[] = [
@@ -106,7 +122,14 @@ export const PropertiesPanel = memo(function PropertiesPanel({ properties, ...ac
           </span>
         )}
       </div>
-      {properties ? <Sections properties={properties} {...actions} /> : <EmptyState />}
+      {properties ? (
+        <Sections properties={properties} {...actions} />
+      ) : (
+        <>
+          <ArtboardSection artboard={actions.artboard} onArtboard={actions.onArtboard} />
+          <EmptyState />
+        </>
+      )}
     </aside>
   );
 });
@@ -633,6 +656,71 @@ function PaintSection({
  * fine: the core reports the characters it cannot set, and they are
  * fetched.
  */
+/**
+ * The artboard, with nothing selected: its size typed, scrubbed or picked
+ * from a preset. A scrub sets the size once, when it ends, so it is one
+ * undo step.
+ */
+function ArtboardSection({
+  artboard,
+  onArtboard,
+}: {
+  artboard: { width: number; height: number };
+  onArtboard: (width: number, height: number) => void;
+}) {
+  const pending = useRef<{ width: number; height: number } | null>(null);
+  const side = (key: "width" | "height") => ({
+    onPreview: (value: number) => {
+      pending.current = { ...artboard, [key]: value };
+    },
+    onCommit: () => {
+      if (pending.current) onArtboard(pending.current.width, pending.current.height);
+      pending.current = null;
+    },
+    onCancel: () => {
+      pending.current = null;
+    },
+    onSet: (value: number) => {
+      const next = { ...artboard, [key]: value };
+      onArtboard(next.width, next.height);
+    },
+  });
+  return (
+    <Section title="Artboard">
+      <div className="grid grid-cols-2 gap-1.5">
+        <NumberField name="Artboard width" label="W" value={artboard.width} min={1} precision={0} {...side("width")} />
+        <NumberField
+          name="Artboard height"
+          label="H"
+          value={artboard.height}
+          min={1}
+          precision={0}
+          {...side("height")}
+        />
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Artboard presets"
+            className={`${FIELD} hover:bg-muted w-full justify-between px-2 outline-none`}
+          >
+            <span className="text-muted-foreground">Presets</span>
+            <ChevronDown className="text-muted-foreground size-3" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
+          {ARTBOARD_PRESETS.map((preset) => (
+            <DropdownMenuItem key={preset.label} onSelect={() => onArtboard(preset.width, preset.height)}>
+              {preset.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </Section>
+  );
+}
+
 function FamilyMenu({ family, onSet }: { family: string | Mixed; onSet: (family: string) => void }) {
   return (
     <DropdownMenu>
