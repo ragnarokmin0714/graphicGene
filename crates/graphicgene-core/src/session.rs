@@ -18,6 +18,7 @@
 //! One interaction at a time: starting anything else — a press, undo, a new
 //! selection — first abandons a property edit left open, as it does a drag.
 
+mod image;
 mod text;
 mod tools;
 
@@ -48,6 +49,7 @@ use crate::properties::{self, Properties, Property, PropertyEdit};
 use crate::selection::Selection;
 use crate::snap::{Guide, SnapTo};
 
+pub use image::Picture;
 use text::TextEdit;
 pub use text::TextView;
 use tools::Route;
@@ -83,6 +85,7 @@ pub enum LayerKind {
     Group,
     Vector,
     Text,
+    Image,
 }
 
 /// One row of the layer panel.
@@ -203,6 +206,9 @@ pub struct Session {
     glyphs_version: u64,
     /// Bumped whenever a different document is loaded.
     generation: u64,
+    /// Bumped when pictures may have come in without pixels; see
+    /// `images_version`.
+    images_version: u64,
     /// Snapping is on unless this is set; a viewer's choice, not saved.
     snapping_off: bool,
     /// Snap to a grid of this spacing; a viewer's choice, not saved.
@@ -374,6 +380,7 @@ impl Session {
         self.journal.clear();
         self.selection.clear();
         self.generation += 1;
+        self.images_version += 1;
         Ok(())
     }
 
@@ -444,6 +451,7 @@ impl Session {
                     NodeKind::Group(_) => LayerKind::Group,
                     NodeKind::Vector(_) => LayerKind::Vector,
                     NodeKind::Text(_) => LayerKind::Text,
+                    NodeKind::Image(_) => LayerKind::Image,
                 },
                 visible: node.common.visible,
                 locked: node.common.locked,
@@ -1278,6 +1286,10 @@ impl Session {
         };
         self.execute(command)?;
         self.selection.set(pasted);
+        // From another document, pictures come as files with no pixels.
+        if !self.document.missing_pixels().is_empty() {
+            self.images_version += 1;
+        }
         Ok(true)
     }
 

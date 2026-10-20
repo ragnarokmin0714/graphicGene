@@ -9,13 +9,15 @@
 //! `detach`, so recording there cannot be bypassed — which is what lets the
 //! renderer redraw only what moved instead of trusting callers to report it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use slotmap::SlotMap;
 
 use crate::error::{CoreError, Result};
 use crate::geom::{Affine, BezPath, Bounds, Size, empty_bounds, union};
+use crate::image::{Bitmap, StoredImage};
 use crate::node::{Node, NodeId, NodeKind};
 
 /// The artboard every v0.1 document was drawn on, and the size of a new one.
@@ -32,6 +34,10 @@ pub struct Document {
     /// Ruler guides. They draw nothing, so changing them redraws nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     guides: Vec<crate::guides::Guideline>,
+    /// Placed pictures' files, by key (see `image.rs`): once each, however
+    /// many layers show it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    images: BTreeMap<String, StoredImage>,
     /// Not saved: a document fresh from a file has changed "everything".
     #[serde(skip, default = "Changes::everything")]
     changes: Changes,
@@ -81,6 +87,7 @@ impl Document {
             root,
             artboard: DEFAULT_ARTBOARD,
             guides: Vec::new(),
+            images: BTreeMap::new(),
             changes: Changes::everything(),
             structure_version: 0,
         }
@@ -114,6 +121,53 @@ impl Document {
 
     pub fn root(&self) -> NodeId {
         self.root
+    }
+
+    pub fn images(&self) -> &BTreeMap<String, StoredImage> {
+        &self.images
+    }
+
+    pub fn image(&self, key: &str) -> Option<&StoredImage> {
+        self.images.get(key)
+    }
+
+    /// Store a picture's file under `key`, unless it is there already.
+    /// Returns whether it was new. Not an undoable change: what is stored
+    /// stays, as detached nodes do, and saving drops what nothing shows.
+    pub fn insert_image(&mut self, key: String, image: StoredImage) -> bool {
+        if self.images.contains_key(&key) {
+            return false;
+        }
+        self.images.insert(key, image);
+        true
+    }
+
+    /// The decoded pixels for picture `key`; the layers showing it redraw.
+    /// False for a key not in the store.
+    pub fn supply_pixels(&mut self, key: &str, pixels: Bitmap) -> bool {
+        let Some(image) = self.images.get_mut(key) else {
+            return false;
+        };
+        image.pixels = Some(Arc::new(pixels));
+        let showing: Vec<NodeId> = self
+            .nodes
+            .iter()
+            .filter(|(_, node)| matches!(&node.kind, NodeKind::Image(i) if i.image == key))
+            .map(|(id, _)| id)
+            .collect();
+        for id in showing {
+            self.changes.nodes.insert(id);
+        }
+        true
+    }
+
+    /// Pictures in the store with no pixels yet, for the page to decode.
+    pub fn missing_pixels(&self) -> Vec<String> {
+        self.images
+            .iter()
+            .filter(|(_, image)| image.pixels.is_none())
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     pub fn get(&self, id: NodeId) -> Result<&Node> {
@@ -340,6 +394,15 @@ impl Document {
     pub fn purge_unreachable(&mut self) {
         let reachable: std::collections::HashSet<NodeId> = self.walk().into_iter().collect();
         self.nodes.retain(|id, _| reachable.contains(&id));
+        let shown: BTreeSet<String> = self
+            .nodes
+            .values()
+            .filter_map(|node| match &node.kind {
+                NodeKind::Image(image) => Some(image.image.clone()),
+                _ => None,
+            })
+            .collect();
+        self.images.retain(|key, _| shown.contains(key));
     }
 }
 

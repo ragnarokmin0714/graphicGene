@@ -1,4 +1,4 @@
-import { ChevronDown, FileDown, FolderOpen, ImageDown } from "lucide-react";
+import { ChevronDown, FileDown, FolderOpen, ImageDown, ImagePlus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,8 @@ type Props = {
   /** In the desktop app, files are saved where the user picks; in a browser, downloaded. */
   desktop: boolean;
   onOpen: () => void;
+  /** Pick a picture file to place in the document. */
+  onPlace: () => void;
   onDownload: () => void;
   onExportSvg: () => void;
   /** `scale` pixels per document unit; `transparent` leaves out the white page. */
@@ -32,7 +34,7 @@ type Props = {
 /** PNG scales offered, as in every design tool's export menu. */
 const PNG_SCALES = [1, 2, 3];
 
-export function Header({ desktop, onOpen, onDownload, onExportSvg, onExportPng, keymap, onKeymap }: Props) {
+export function Header({ desktop, onOpen, onPlace, onDownload, onExportSvg, onExportPng, keymap, onKeymap }: Props) {
   // A per-viewer choice, like the theme: not part of the document.
   const [transparent, setTransparent] = useState(false);
   return (
@@ -50,6 +52,7 @@ export function Header({ desktop, onOpen, onDownload, onExportSvg, onExportPng, 
           onClick={onOpen}
           shortcut={[MOD, "O"]}
         />
+        <IconButton label="Place image" icon={<ImagePlus />} onClick={onPlace} shortcut={[MOD, SHIFT, "P"]} />
         <IconButton
           label={desktop ? "Save project file as…" : "Download project file"}
           icon={<FileDown />}

@@ -97,6 +97,21 @@ fn write_node(
                 r#"{indent}<path{attrs} aria-label="{label}" d="{d}"{fill}/>"#
             );
         }
+        // The file itself goes in, as a data URL: an SVG that names a file
+        // next to it breaks when it is sent on alone.
+        NodeKind::Image(image) => {
+            let Some(stored) = doc.image(&image.image) else {
+                return Ok(());
+            };
+            let _ = writeln!(
+                out,
+                r#"{indent}<image{attrs} width="{}" height="{}" preserveAspectRatio="none" href="data:{};base64,{}"/>"#,
+                number(image.width),
+                number(image.height),
+                stored.mime,
+                crate::image::base64::encode(&stored.data)
+            );
+        }
         NodeKind::Vector(vector) => {
             let d = vector.path.to_svg();
             if d.is_empty() {

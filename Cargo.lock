@@ -77,6 +77,7 @@ name = "graphicgene-import"
 version = "0.6.0"
 dependencies = [
  "graphicgene-core",
+ "imagesize",
  "serde",
  "serde_json",
  "thiserror",

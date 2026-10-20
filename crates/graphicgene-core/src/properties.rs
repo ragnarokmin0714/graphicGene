@@ -308,7 +308,8 @@ enum Look {
 impl Look {
     fn of(node: &Node) -> Self {
         match &node.kind {
-            NodeKind::Group(_) => Look::Group,
+            // A picture has nothing to set but what every layer has.
+            NodeKind::Group(_) | NodeKind::Image(_) => Look::Group,
             NodeKind::Vector(v) => Look::Vector {
                 fill: v.fill.clone(),
                 stroke: v.stroke,

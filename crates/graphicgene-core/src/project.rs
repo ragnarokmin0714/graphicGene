@@ -27,9 +27,11 @@ use crate::error::{CoreError, Result};
 ///   written, so it draws the same; an older build refuses a 4 rather than
 ///   edit the path and leave a recipe that no longer describes it. Ruler
 ///   guides came in the same version, written only when there are any.
-/// - 5: a shape's fill rule, written only when it is even-odd (v0.7), for
-///   SVG from other programs. An older build refuses a 5 rather than fill
-///   the holes of an even-odd shape and drop the rule on the next save.
+/// - 5: a shape's fill rule, written only when it is even-odd, for SVG from
+///   other programs, and placed pictures — image layers, and the files
+///   they show, base64 in the document's `images` (v0.7). An older build
+///   refuses a 5 rather than fill an even-odd shape's holes, or fail on a
+///   kind of layer it does not know.
 pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

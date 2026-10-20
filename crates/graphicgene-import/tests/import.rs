@@ -18,7 +18,7 @@ fn vectors(imported: &Imported) -> Vec<(String, VectorNode)> {
         match &node.kind {
             NodeKind::Vector(v) => out.push((node.common.name.clone(), v.clone())),
             NodeKind::Group(g) => stack.extend(g.children.iter().rev()),
-            NodeKind::Text(_) => {}
+            NodeKind::Text(_) | NodeKind::Image(_) => {}
         }
     }
     out
@@ -222,4 +222,34 @@ fn pasted_it_is_one_undo_step_and_the_selection() {
 fn text_that_is_not_svg_is_an_error() {
     assert!(read("not svg at all").is_err());
     assert!(read(r#"{"version": 4}"#).is_err());
+}
+
+#[test]
+fn an_embedded_png_becomes_a_picture_stretched_over_its_box() {
+    // A PNG's signature and header: all the importer reads of it.
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend(8u32.to_be_bytes());
+    png.extend(4u32.to_be_bytes());
+    png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    let href = graphicgene_core::image::base64::encode(&png);
+    let imported = read(&format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <image id="photo" x="10" y="20" width="40" height="20" href="data:image/png;base64,{href}"/>
+        </svg>"#
+    ))
+    .unwrap();
+    let doc = &imported.document;
+    let id = imported.layers[0];
+    let NodeKind::Image(image) = &doc.get(id).unwrap().kind else {
+        panic!("{:?}", doc.get(id).unwrap().kind)
+    };
+    assert_eq!(
+        (image.width, image.height),
+        (8.0, 4.0),
+        "its pixels, from the header"
+    );
+    let b = doc.world_bounds(id).unwrap();
+    assert_eq!([b.x0, b.y0, b.x1, b.y1], [10.0, 20.0, 50.0, 40.0]);
+    assert_eq!(doc.missing_pixels().len(), 1, "for the page to decode");
+    assert_eq!(imported.skipped.images, 0);
 }

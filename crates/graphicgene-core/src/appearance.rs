@@ -23,7 +23,8 @@ pub struct Appearance {
 }
 
 impl Appearance {
-    /// What `id` is painted with; `None` for a group, which has no paint.
+    /// What `id` is painted with; `None` for a group or a picture, which
+    /// have no paint.
     pub fn of(doc: &Document, id: NodeId) -> Result<Option<Self>> {
         Ok(match &doc.get(id)?.kind {
             NodeKind::Vector(v) => Some(Self {
@@ -34,7 +35,7 @@ impl Appearance {
                 fill: t.fill.clone(),
                 stroke: None,
             }),
-            NodeKind::Group(_) => None,
+            NodeKind::Group(_) | NodeKind::Image(_) => None,
         })
     }
 }

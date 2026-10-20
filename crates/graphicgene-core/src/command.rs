@@ -181,7 +181,9 @@ impl Command {
                 let slot = match &mut node.kind {
                     NodeKind::Vector(v) => &mut v.fill,
                     NodeKind::Text(t) => &mut t.fill,
-                    NodeKind::Group(_) => return Err(CoreError::NotAVector(*id)),
+                    NodeKind::Group(_) | NodeKind::Image(_) => {
+                        return Err(CoreError::NotAVector(*id));
+                    }
                 };
                 let previous = std::mem::replace(slot, fill.clone());
                 Ok(Command::SetFill {
@@ -200,7 +202,9 @@ impl Command {
                             stroke: previous,
                         })
                     }
-                    NodeKind::Group(_) | NodeKind::Text(_) => Err(CoreError::NotAVector(*id)),
+                    NodeKind::Group(_) | NodeKind::Text(_) | NodeKind::Image(_) => {
+                        Err(CoreError::NotAVector(*id))
+                    }
                 }
             }
 
@@ -221,7 +225,9 @@ impl Command {
                             },
                         })
                     }
-                    NodeKind::Group(_) | NodeKind::Text(_) => Err(CoreError::NotAVector(*id)),
+                    NodeKind::Group(_) | NodeKind::Text(_) | NodeKind::Image(_) => {
+                        Err(CoreError::NotAVector(*id))
+                    }
                 }
             }
 

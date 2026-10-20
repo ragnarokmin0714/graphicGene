@@ -9,11 +9,14 @@
 //! world transform — so a paste lands exactly where the copy came from,
 //! into this document or another one, as in Figma.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::command::Command;
 use crate::doc::Document;
 use crate::error::Result;
+use crate::image::StoredImage;
 use crate::layers;
 use crate::node::{Node, NodeId, NodeKind};
 
@@ -27,6 +30,10 @@ struct Clip {
     mark: String,
     version: u32,
     nodes: Vec<Tree>,
+    /// The files of the pictures among `nodes`, so they paste into another
+    /// document too.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    images: BTreeMap<String, StoredImage>,
 }
 
 /// A node with its descendants inline, instead of as ids into an arena.
@@ -49,10 +56,19 @@ pub fn copy(doc: &Document, ids: &[NodeId]) -> Result<Option<String>> {
     if nodes.is_empty() {
         return Ok(None);
     }
+    let mut images = BTreeMap::new();
+    for tree in &nodes {
+        tree.pictures(&mut |key| {
+            if let Some(image) = doc.image(key) {
+                images.insert(key.to_owned(), image.clone());
+            }
+        });
+    }
     let clip = Clip {
         mark: MARK.to_owned(),
         version: VERSION,
         nodes,
+        images,
     };
     Ok(Some(serde_json::to_string(&clip)?))
 }
@@ -74,6 +90,9 @@ pub fn paste(
     };
     if clip.mark != MARK || clip.version > VERSION || clip.nodes.is_empty() {
         return Ok(None);
+    }
+    for (key, image) in clip.images {
+        doc.insert_image(key, image);
     }
     let index = index.unwrap_or(doc.children_of(parent)?.len());
     // Copied nodes carry world transforms; inside a moved group they need
@@ -123,6 +142,18 @@ pub fn duplicate(doc: &mut Document, ids: &[NodeId]) -> Result<Option<(Command, 
     Ok(Some((Command::Batch(commands), copies)))
 }
 
+impl Tree {
+    /// Call `f` with the key of every picture in this tree.
+    fn pictures(&self, f: &mut impl FnMut(&str)) {
+        if let NodeKind::Image(image) = &self.node.kind {
+            f(&image.image);
+        }
+        for child in &self.children {
+            child.pictures(f);
+        }
+    }
+}
+
 /// `id` and its descendants, cut loose from the arena: no parent, and a
 /// group's children inline rather than as ids.
 fn tree(doc: &Document, id: NodeId) -> Result<Tree> {
@@ -151,7 +182,7 @@ fn instantiate(doc: &mut Document, tree: Tree, commands: &mut Vec<Command>) -> N
             group.children.clear();
             children
         }
-        NodeKind::Vector(_) | NodeKind::Text(_) => Vec::new(),
+        NodeKind::Vector(_) | NodeKind::Text(_) | NodeKind::Image(_) => Vec::new(),
     };
     let id = doc.insert_detached(node);
     for (index, child) in children.into_iter().enumerate() {

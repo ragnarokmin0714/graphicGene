@@ -127,11 +127,43 @@ function screenOf(canvas) {
   }
   return screen;
 }
+// Decoding pictures: jsdom has none. A test PNG — a signature and a
+// header, then three bytes of colour — "decodes" to its header's size,
+// all in that colour; anything else is refused, as a browser would.
+define("createImageBitmap", async (blob) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (bytes[0] !== 0x89 || bytes[1] !== 0x50) throw new Error("not a picture this fake can decode");
+  const view = new DataView(bytes.buffer);
+  return { width: view.getUint32(16), height: view.getUint32(20), colour: [...bytes.slice(33, 36), 255], close() {} };
+});
+const testPng = (width, height, colour) => {
+  const bytes = new Uint8Array(36);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(bytes.buffer).setUint32(16, width);
+  new DataView(bytes.buffer).setUint32(20, height);
+  bytes.set(colour, 33);
+  return bytes;
+};
+
 window.HTMLCanvasElement.prototype.getContext = function () {
   const canvas = this;
   return {
+    getImageData(x, y, width, height) {
+      const screen = screenOf(canvas);
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let row = 0; row < height; row++) {
+        const from = ((y + row) * screen.width + x) * 4;
+        data.set(screen.pixels.subarray(from, from + width * 4), row * width * 4);
+      }
+      return new ImageData(data, width, height);
+    },
     drawImage(source, dx, dy) {
-      if (source !== canvas) throw new Error("only a canvas drawn onto itself is faked");
+      if (source.colour) {
+        const { pixels } = screenOf(canvas);
+        for (let i = 0; i < pixels.length; i += 4) pixels.set(source.colour, i);
+        return;
+      }
+      if (source !== canvas) throw new Error("only a canvas drawn onto itself, or a test picture, is faked");
       const screen = screenOf(canvas);
       screen.shifts++;
       const { width, height, pixels } = screen;
@@ -227,6 +259,7 @@ try {
   const { App } = await server.ssrLoadModule("/src/App.tsx");
   const { EditorHandle } = await server.ssrLoadModule("/src/editor.ts");
   const { resolveBackdrop } = await server.ssrLoadModule("/src/backdrop.ts");
+  const { loadMissingImages } = await server.ssrLoadModule("/src/images.ts");
   // Fonts the app hands its core, in order, so a reference redraw can have
   // the same ones — text is drawn from them. Kept per editor: a remounted
   // app starts with none.
@@ -366,6 +399,8 @@ try {
     // Through the original: the reference's fonts are not the app's.
     for (const sfnt of app.fonts) addFont.call(reference, sfnt);
     reference.loadJson(text);
+    // Pictures come back as files; decoded the way the app decodes them.
+    await loadMissingImages(reference);
     reference.setViewport(canvas().width, canvas().height, 1);
     reference.setView(zoom, panX, panY);
     reference.setBackdrop(...resolveBackdrop());
@@ -1329,13 +1364,13 @@ try {
   const logo = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80">
     <rect id="back" width="120" height="80" fill="#2040ff"/>
     <path id="ring" fill-rule="evenodd" fill="#fff" d="M20 20h40v40h-40z M30 30h20v20h-20z"/>
-    <g id="marks"><circle cx="90" cy="40" r="10" fill="#ff0"/><text x="80" y="70">Hi</text></g>
+    <g id="marks"><circle cx="90" cy="30" r="8" fill="#ff0"/><circle cx="90" cy="55" r="8" fill="#f80"/><text x="80" y="70">Hi</text></g>
   </svg>`;
   await open(new File([logo], "logo.svg", { type: "image/svg+xml" }));
   await until(() => status().includes("Opened logo.svg"));
   check(status().includes("Opened logo.svg"), `opening an SVG reads it (${status()})`);
   check(status().includes("120 × 80 px"), "on an artboard of its size");
-  check(layerCount() === 4, `as layers, its named group kept (${layerCount()} rows)`);
+  check(layerCount() === 5, `as layers, its named group kept (${layerCount()} rows)`);
   check(status().includes("Left out: 1 text"), "and says what it left out");
   await checkScreen("after opening an SVG");
   const beforeSvgPaste = layerCount();
@@ -1349,11 +1384,48 @@ try {
   drop.dataTransfer = { types: ["Files"], files: [new File([logo], "badge.svg", { type: "image/svg+xml" })] };
   await fire(window, drop);
   await until(() => status().includes("Added badge.svg"));
-  check(status().includes("Added badge.svg") && layerCount() === beforeSvgPaste + 4, "an SVG dropped on the window is added too");
+  check(status().includes("Added badge.svg") && layerCount() === beforeSvgPaste + 5, "an SVG dropped on the window is added too");
   await open(new File(["<svg nope"], "bad.svg", { type: "image/svg+xml" }));
   await until(() => status().includes("bad.svg"));
   check(status().includes("Could not read bad.svg as SVG"), `an SVG that cannot be read says so (${status()})`);
   check(status().includes("120 × 80 px"), "and leaves the document alone");
+
+  section("Pictures");
+  const pictureInput = document.querySelector('input[aria-label="Picture to place"]');
+  const placeFile = async (file) => {
+    Object.defineProperty(pictureInput, "files", { value: [file], configurable: true });
+    await act(async () => pictureInput.dispatchEvent(new window.Event("change", { bubbles: true })));
+  };
+  const beforePictures = layerCount();
+  await placeFile(new File([testPng(30, 20, [255, 0, 0])], "photo.png", { type: "image/png" }));
+  await until(() => status().includes("Placed photo.png"));
+  check(status().includes("Placed photo.png") && layerCount() === beforePictures + 1, `placing a picture adds a layer (${status()})`);
+  check(!!rowOf("photo"), "named after the file");
+  check(!!rowOf("photo")?.querySelector(".lucide-image"), "with a picture's icon");
+  check(frame() !== null, "and selects it");
+  await checkScreen("with a placed picture");
+  const pastedPicture = new window.Event("paste", { bubbles: true, cancelable: true });
+  pastedPicture.clipboardData = {
+    getData: () => "",
+    files: [new File([testPng(10, 10, [0, 0, 255])], "image.png", { type: "image/png" })],
+  };
+  await fire(document.body, pastedPicture);
+  await until(() => status().includes("Pasted the picture"));
+  check(layerCount() === beforePictures + 2, "a pasted picture — a screenshot, say — is placed too");
+  await exportAs("SVG");
+  const svgOut = await downloads.at(-1).text();
+  check(/<image [^>]*href="data:image\/png;base64,iVBORw0KGgo/.test(svgOut), "and goes into an exported SVG whole");
+  await placeFile(new File(["not a picture"], "notes.png", { type: "image/png" }));
+  await until(() => status().includes("notes.png"));
+  check(status().includes("Could not place notes.png"), `a file that is not a picture says so (${status()})`);
+  check(layerCount() === beforePictures + 2, "and adds nothing");
+  // The autosave keeps the files; reopening decodes them again.
+  await until(() => /Saved \d/.test(status()));
+  await act(async () => root.unmount());
+  root = await mount(App, () => status().includes("Restored"));
+  place();
+  check(layerCount() === beforePictures + 2, "pictures survive a reload");
+  await checkScreen("after a reload with pictures, decoded again");
   await act(async () => root.unmount());
 
   section("Desktop app");

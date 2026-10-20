@@ -21,6 +21,7 @@ pub mod geom;
 pub mod gesture;
 pub mod guides;
 pub mod hit;
+pub mod image;
 pub mod layers;
 pub mod layout;
 pub mod node;

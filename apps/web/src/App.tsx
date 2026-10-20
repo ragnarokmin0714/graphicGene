@@ -14,6 +14,7 @@ import { MOD, type Shortcut, useShortcuts } from "@/shortcuts";
 import { Stage } from "@/Stage";
 import { StatusBar, type ViewActions } from "@/StatusBar";
 import { importSvg, looksLikeSvg, skippedNote } from "@/svgImport";
+import { isPicture, loadMissingImages, pictureName, readPicture } from "@/images";
 import { ToolDock } from "@/ToolDock";
 import { useEditor } from "@/useEditor";
 import { useKeymap } from "@/useKeymap";
@@ -88,6 +89,7 @@ export function App() {
   /** Null until known; nothing is read or written before then. */
   const [platform, setPlatform] = useState<Platform | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const pictureInput = useRef<HTMLInputElement>(null);
   /**
    * Autosave stays off until the stored project has been read back — or
    * for good, if it could not be loaded, so an empty document never
@@ -159,6 +161,13 @@ export function App() {
       if (text && run((editor) => editor.paste(text))) {
         lastClip.current = text;
         event.preventDefault();
+        return;
+      }
+      // A screenshot, or a picture copied from another program.
+      const picture = [...(event.clipboardData?.files ?? [])].find(isPicture);
+      if (picture) {
+        event.preventDefault();
+        void placePicture(picture, "Pasted the picture");
         return;
       }
       // Other programs copy artwork as SVG markup, as text or typed as SVG.
@@ -244,6 +253,15 @@ export function App() {
     glyphsSeen.current = core.glyphsVersion;
     void loadMissingFonts(core).then((added) => added && run(() => {}));
   });
+  // Pictures arrive as files: after a load or a paste from another
+  // document, their pixels are decoded again.
+  const imagesSeen = useRef(0);
+  useEffect(() => {
+    const core = editor.current;
+    if (!core || core.imagesVersion === imagesSeen.current) return;
+    imagesSeen.current = core.imagesVersion;
+    void loadMissingImages(core).then((added) => added && run(() => {}));
+  });
 
   // Restore the last session once the core is up and the storage is known.
   useEffect(() => {
@@ -317,6 +335,21 @@ export function App() {
 
   const openFile = async (file: File) => loadOpened({ name: file.name, text: await file.text() });
 
+  /** A picture file placed in the middle of the view, as one undo step. */
+  async function placePicture(file: File, done = `Placed ${file.name}`) {
+    if (file.type === "image/svg+xml" || /\.svg$/i.test(file.name)) {
+      await pasteSvg(await file.text(), file.name);
+      return;
+    }
+    try {
+      const picture = await readPicture(file);
+      const placed = run((editor) => editor.placeImage(picture.file, picture.size, picture.pixels, pictureName(file)));
+      if (placed) setNotice(done);
+    } catch {
+      setNotice(`Could not place ${file.name}: not a picture this browser can show`);
+    }
+  }
+
   /**
    * SVG markup into the document, on top, as one undo step: pasted, or
    * from a file dropped on the window (`file` names it).
@@ -351,10 +384,12 @@ export function App() {
       event.preventDefault();
       if (/\.svg$/i.test(file.name) || file.type === "image/svg+xml") {
         void file.text().then((text) => pasteSvg(text, file.name));
+      } else if (isPicture(file)) {
+        void placePicture(file);
       } else if (/\.json$/i.test(file.name)) {
         void openFile(file);
       } else {
-        setNotice(`${file.name} is not an SVG or a project file`);
+        setNotice(`${file.name} is not a picture, an SVG or a project file`);
       }
     };
     window.addEventListener("dragover", onDragOver);
@@ -514,6 +549,8 @@ export function App() {
       { code: "Quote", mod: true, run: viewActions.toggleGrid },
       { code: "Quote", mod: true, shift: true, run: viewActions.toggleGridSnap },
       { key: "o", mod: true, run: open },
+      // Illustrator's Place.
+      { key: "p", mod: true, shift: true, run: () => pictureInput.current?.click() },
       { key: "e", mod: true, shift: true, run: exportSvg },
       ...arrows,
     ],
@@ -526,6 +563,7 @@ export function App() {
         <Header
           desktop={platform?.desktop ?? false}
           onOpen={open}
+          onPlace={() => pictureInput.current?.click()}
           onDownload={downloadProject}
           onExportSvg={exportSvg}
           onExportPng={exportPng}
@@ -542,6 +580,18 @@ export function App() {
             // Reset so choosing the same file again still fires.
             event.target.value = "";
             if (file) void openFile(file);
+          }}
+        />
+        <input
+          ref={pictureInput}
+          type="file"
+          accept="image/*"
+          aria-label="Picture to place"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void placePicture(file);
           }}
         />
 

@@ -32,6 +32,7 @@ use graphicgene_core::node::{LineCap, LineJoin, Node, NodeId, Stroke};
 use graphicgene_core::paint::{GradientKind, Paint};
 use graphicgene_core::path_edit::PressOutcome;
 use graphicgene_core::properties::{FillKind, Properties, Property, Shared};
+use graphicgene_core::session::Picture;
 use graphicgene_core::session::{
     Grab, LayerKind, Mode, Overlay, PEN_STROKE_WIDTH, PastePlace, Pointer, SelectOutcome, Session,
     Tool,
@@ -490,6 +491,7 @@ impl Editor {
                         LayerKind::Group => "group",
                         LayerKind::Vector => "vector",
                         LayerKind::Text => "text",
+                        LayerKind::Image => "image",
                     },
                 })
             })
@@ -605,6 +607,84 @@ impl Editor {
     /// Dissolve the selected groups into their parents.
     pub fn ungroup(&mut self) -> Result<bool, JsError> {
         self.session.ungroup_selection().map_err(to_js)
+    }
+
+    // ---- Pictures --------------------------------------------------------------------
+    //
+    // The page decodes picture files — the browser has the decoders — and
+    // hands over the file and its pixels; see the core's `image.rs`.
+
+    /// Place a picture in the middle of the view, scaled down if it would
+    /// not fit in most of it. `width` × `height` is the file's size in
+    /// pixels; `rgba` its pixels as decoded, straight alpha, perhaps fewer.
+    /// Returns the new layer's id.
+    #[wasm_bindgen(js_name = placeImage)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_image(
+        &mut self,
+        data: &[u8],
+        width: u32,
+        height: u32,
+        pixel_width: u32,
+        pixel_height: u32,
+        rgba: &[u8],
+        name: &str,
+    ) -> Result<String, JsError> {
+        let screen = self.view.screen_size();
+        let centre = self
+            .view
+            .screen_to_document(Point::new(screen.width / 2.0, screen.height / 2.0));
+        let zoom = self.view.zoom();
+        let room = Size::new(screen.width / zoom * 0.8, screen.height / zoom * 0.8);
+        let picture = Picture {
+            data: data.to_vec(),
+            width,
+            height,
+            pixels: (pixel_width, pixel_height, rgba.to_vec()),
+            name: name.to_owned(),
+        };
+        let id = self
+            .session
+            .place_image(picture, centre, room)
+            .map_err(to_js)?;
+        Ok(encode_id(id))
+    }
+
+    /// Moves when pictures may have come in without pixels: ask
+    /// `missingImages` then.
+    #[wasm_bindgen(getter, js_name = imagesVersion)]
+    pub fn images_version(&self) -> f64 {
+        self.session.images_version() as f64
+    }
+
+    /// The keys of pictures with no pixels yet, as a JSON array.
+    #[wasm_bindgen(js_name = missingImages)]
+    pub fn missing_images(&self) -> Result<String, JsError> {
+        to_json(&json!(self.session.missing_pixels()))
+    }
+
+    /// Picture `key`'s file, to decode; empty for a key not in the document.
+    #[wasm_bindgen(js_name = imageFile)]
+    pub fn image_file(&self, key: &str) -> Vec<u8> {
+        self.session
+            .image_file(key)
+            .map_or_else(Vec::new, |(_, data)| data.to_vec())
+    }
+
+    /// What picture `key`'s file is: `image/png` or `image/jpeg`.
+    #[wasm_bindgen(js_name = imageType)]
+    pub fn image_type(&self, key: &str) -> String {
+        self.session
+            .image_file(key)
+            .map_or_else(String::new, |(mime, _)| mime.to_owned())
+    }
+
+    /// Picture `key`'s decoded pixels, straight alpha. False if they do not
+    /// fit its size or the key is not in the document.
+    #[wasm_bindgen(js_name = supplyImage)]
+    pub fn supply_image(&mut self, key: &str, width: u32, height: u32, rgba: &[u8]) -> bool {
+        self.session
+            .supply_pixels(key, width, height, rgba.to_vec())
     }
 
     // ---- Text ------------------------------------------------------------------------

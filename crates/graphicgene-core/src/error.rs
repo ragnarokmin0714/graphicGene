@@ -20,6 +20,9 @@ pub enum CoreError {
     #[error("that is not a font this build can read (TrueType or OpenType)")]
     BadFont,
 
+    #[error("a placed picture is a PNG or a JPEG, with pixels of its size")]
+    BadPicture,
+
     #[error("child index {index} is out of range (parent holds {len})")]
     BadChildIndex { index: usize, len: usize },
 

@@ -16,6 +16,7 @@ use graphicgene_core::clipboard;
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::doc::Document;
 use graphicgene_core::geom::{Affine, BezPath, Point, Rect, Shape, Size};
+use graphicgene_core::image::{self, ImageNode, StoredImage};
 use graphicgene_core::node::{
     BlendMode, Dash, FillRule, LineCap, LineJoin, Node, NodeId, NodeKind, Stroke, VectorNode,
 };
@@ -33,6 +34,8 @@ pub struct Skipped {
     /// `<text>`: reading it needs `usvg`'s text feature, a font database
     /// and a shaper — larger than the rest of this module together.
     pub text: usize,
+    /// Pictures other than PNG and JPEG (and embedded SVG, which comes in
+    /// as layers).
     pub images: usize,
     #[serde(rename = "clipPaths")]
     pub clip_paths: usize,
@@ -103,6 +106,9 @@ impl Imported {
     }
 }
 
+/// What a layer is called when the SVG gave it no id.
+const UNNAMED: [&str; 3] = ["Path", "Image", "Group"];
+
 struct Reader<'a> {
     document: &'a mut Document,
     skipped: &'a mut Skipped,
@@ -122,7 +128,7 @@ impl Reader<'_> {
             match child {
                 usvg::Node::Group(inner) => ids.extend(self.group(inner, outer, parent)?),
                 usvg::Node::Path(path) => ids.extend(self.path(path, outer, parent)?),
-                usvg::Node::Image(_) => self.skipped.images += 1,
+                usvg::Node::Image(picture) => ids.extend(self.image(picture, outer, parent)?),
                 // Never made: the text feature is off (see `Skipped::text`).
                 usvg::Node::Text(_) => {}
             }
@@ -132,7 +138,9 @@ impl Reader<'_> {
 
     /// A group with a name or an opacity of its own becomes a group layer;
     /// any other is only a transform, and its children take its place, so a
-    /// file does not open as groups nested five deep.
+    /// file does not open as groups nested five deep. So does a named group
+    /// of one: `usvg` wraps a positioned element in one and moves the
+    /// element's id onto it, and the name goes back down to the element.
     fn group(
         &mut self,
         group: &usvg::Group,
@@ -151,8 +159,18 @@ impl Reader<'_> {
         let transform = outer * affine(group.transform());
         let opacity = group.opacity().get();
         let blend_mode = blend_mode(group.blend_mode());
-        if group.id().is_empty() && opacity >= 1.0 && blend_mode == BlendMode::Normal {
-            return self.children(group, transform, parent);
+        let plain = opacity >= 1.0 && blend_mode == BlendMode::Normal;
+        if plain && (group.id().is_empty() || group.children().len() == 1) {
+            let ids = self.children(group, transform, parent)?;
+            if let [only] = ids.as_slice()
+                && !group.id().is_empty()
+            {
+                let node = self.document.get_mut(*only)?;
+                if UNNAMED.contains(&node.common.name.as_str()) {
+                    node.common.name = group.id().to_owned();
+                }
+            }
+            return Ok(ids);
         }
         let mut node = Node::group(if group.id().is_empty() {
             "Group"
@@ -215,6 +233,85 @@ impl Reader<'_> {
                 ..vector.clone()
             };
         }
+        Ok(Some(self.attach(node, parent)?))
+    }
+
+    /// An embedded PNG or JPEG becomes a picture layer — its pixels are
+    /// the page's to decode, as for any picture loaded from a file — and an
+    /// embedded SVG becomes the layers it holds. GIF and WebP are left out:
+    /// a placed picture is one of the two formats every SVG reader takes.
+    fn image(
+        &mut self,
+        picture: &usvg::Image,
+        outer: Affine,
+        parent: NodeId,
+    ) -> Result<Option<NodeId>, ImportError> {
+        if !picture.is_visible() {
+            return Ok(None);
+        }
+        let size = picture.size();
+        let (mime, data) = match picture.kind() {
+            usvg::ImageKind::PNG(data) => ("image/png", data),
+            usvg::ImageKind::JPEG(data) => ("image/jpeg", data),
+            usvg::ImageKind::SVG(tree) => {
+                let inner = tree.size();
+                let fit = Affine::scale_non_uniform(
+                    (size.width() / inner.width()) as f64,
+                    (size.height() / inner.height()) as f64,
+                );
+                let ids = self.children(tree.root(), outer * fit, parent)?;
+                return Ok(match ids.as_slice() {
+                    [] => None,
+                    [only] => Some(*only),
+                    // Several: in a group, as the one picture it was.
+                    _ => {
+                        let group = self.attach(Node::group("Image"), parent)?;
+                        for (index, id) in ids.into_iter().enumerate() {
+                            self.document.detach(id)?;
+                            self.document.attach(id, group, index)?;
+                        }
+                        Some(group)
+                    }
+                });
+            }
+            usvg::ImageKind::GIF(_) | usvg::ImageKind::WEBP(_) => {
+                self.skipped.images += 1;
+                return Ok(None);
+            }
+        };
+        let Ok(pixels) = imagesize::blob_size(data) else {
+            self.skipped.images += 1;
+            return Ok(None);
+        };
+        let (width, height) = (pixels.width as f64, pixels.height as f64);
+        if width <= 0.0 || height <= 0.0 {
+            return Ok(None);
+        }
+        let key = image::key(data);
+        self.document.insert_image(
+            key.clone(),
+            StoredImage {
+                mime: mime.to_owned(),
+                data: data.to_vec(),
+                pixels: None,
+            },
+        );
+        let name = if picture.id().is_empty() {
+            "Image"
+        } else {
+            picture.id()
+        };
+        let mut node = Node::image(
+            name,
+            ImageNode {
+                image: key,
+                width,
+                height,
+            },
+        );
+        // The picture's pixels stretched over the box the SVG gave it.
+        node.common.transform = outer
+            * Affine::scale_non_uniform(size.width() as f64 / width, size.height() as f64 / height);
         Ok(Some(self.attach(node, parent)?))
     }
 

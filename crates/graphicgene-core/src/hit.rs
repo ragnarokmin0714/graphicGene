@@ -92,6 +92,13 @@ fn topmost(
     {
         return Ok(Some(id));
     }
+    // A picture is hit anywhere on it, transparent pixels too: they are
+    // part of the picture's box, which is what is moved.
+    if let NodeKind::Image(image) = &node.kind
+        && box_hit(image.bounds(), world, point, tolerance)
+    {
+        return Ok(Some(id));
+    }
     Ok(None)
 }
 

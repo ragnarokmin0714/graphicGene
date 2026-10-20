@@ -9,6 +9,7 @@ use slotmap::new_key_type;
 
 use crate::color::LinearRgba;
 use crate::geom::{Affine, BezPath, Bounds, Shape};
+use crate::image::ImageNode;
 use crate::paint::Paint;
 use crate::shape::Primitive;
 use crate::text::TextNode;
@@ -178,6 +179,8 @@ pub enum NodeKind {
     Group(GroupNode),
     Vector(VectorNode),
     Text(TextNode),
+    /// A placed picture (see `image.rs`).
+    Image(ImageNode),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,26 +228,37 @@ impl Node {
         }
     }
 
+    pub fn image(name: impl Into<String>, image: ImageNode) -> Self {
+        Self {
+            common: NodeCommon {
+                name: name.into(),
+                ..Default::default()
+            },
+            kind: NodeKind::Image(image),
+        }
+    }
+
     pub fn children(&self) -> Option<&[NodeId]> {
         match &self.kind {
             NodeKind::Group(g) => Some(&g.children),
-            NodeKind::Vector(_) | NodeKind::Text(_) => None,
+            NodeKind::Vector(_) | NodeKind::Text(_) | NodeKind::Image(_) => None,
         }
     }
 
     pub fn children_mut(&mut self) -> Option<&mut Vec<NodeId>> {
         match &mut self.kind {
             NodeKind::Group(g) => Some(&mut g.children),
-            NodeKind::Vector(_) | NodeKind::Text(_) => None,
+            NodeKind::Vector(_) | NodeKind::Text(_) | NodeKind::Image(_) => None,
         }
     }
 
     /// Bounds in this node's own coordinate space, before `transform`. For
-    /// text, the text box.
+    /// text, the text box; for a picture, the picture.
     pub fn local_bounds(&self) -> Option<Bounds> {
         match &self.kind {
             NodeKind::Vector(v) => Some(v.path.bounding_box()),
             NodeKind::Text(t) => Some(t.bounds()),
+            NodeKind::Image(i) => Some(i.bounds()),
             NodeKind::Group(_) => None,
         }
     }

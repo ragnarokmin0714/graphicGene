@@ -423,7 +423,14 @@ as one (`Primitive::infer`), so older rectangles take corner radii too.
 Version 4 also carries ruler guides (`Document::guides`, `guides.rs`),
 written only when there are any. Version 5 (v0.7) adds a shape's fill rule,
 written only when it is even-odd — SVG from other programs needs it for
-holes — and an older build refuses a 5 rather than fill them.
+holes — and placed pictures: image layers, and the files they show in the
+document's `images`, base64, once each however many layers show it. A
+picture's pixels are never saved; see `image.rs` and `images.ts` — the
+browser decodes (at most 4096 px on the longer side, to spare wasm memory),
+the core draws, and after a load or a paste from another document
+`imagesVersion` moves and the page decodes the files again. An older build
+refuses a 5 rather than fill an even-odd shape's holes or meet a layer it
+does not know.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,

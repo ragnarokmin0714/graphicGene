@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Folder, Layers, Lock, LockOpen, Spline, Type } from "lucide-react";
+import { Eye, EyeOff, Folder, Image as ImageIcon, Layers, Lock, LockOpen, Spline, Type } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ContextMenu,
@@ -295,7 +295,7 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
 });
 
 function KindIcon({ kind }: { kind: LayerRow["kind"] }) {
-  const Icon = kind === "group" ? Folder : kind === "text" ? Type : Spline;
+  const Icon = kind === "group" ? Folder : kind === "text" ? Type : kind === "image" ? ImageIcon : Spline;
   return <Icon className="text-muted-foreground group-data-selected:text-primary size-3.5 shrink-0" />;
 }
 

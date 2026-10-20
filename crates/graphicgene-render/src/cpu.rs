@@ -25,9 +25,10 @@ use graphicgene_core::geom::{Affine, Bounds, PathEl, Point};
 use graphicgene_core::node::{FillRule as NodeFillRule, LineCap, LineJoin};
 use graphicgene_core::paint::{Gradient, GradientKind, Paint as Fill};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LineCap as SkLineCap, LineJoin as SkLineJoin, LinearGradient,
-    Paint, PathBuilder, Pixmap, PixmapMut, Point as SkPoint, RadialGradient, Rect as SkRect,
-    Shader, SpreadMode, Stroke as SkStroke, StrokeDash, Transform,
+    Color, FillRule, FilterQuality, GradientStop, LineCap as SkLineCap, LineJoin as SkLineJoin,
+    LinearGradient, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, PixmapRef,
+    Point as SkPoint, RadialGradient, Rect as SkRect, Shader, SpreadMode, Stroke as SkStroke,
+    StrokeDash, Transform,
 };
 
 use crate::RenderError;
@@ -314,6 +315,28 @@ fn draw(
             ..Default::default()
         };
         canvas.stroke_path(&path, &paint, &hairline, transform, None);
+        *builder = path.clear();
+        return;
+    }
+
+    // A picture's pixels are borrowed as they are, not copied: they are
+    // the 8-bit sRGB, premultiplied, that tiny-skia draws in.
+    if let Some(bitmap) = &item.image
+        && let Some(pixels) = PixmapRef::from_bytes(&bitmap.rgba, bitmap.width, bitmap.height)
+    {
+        let paint = PixmapPaint {
+            opacity: item.opacity,
+            quality: FilterQuality::Bilinear,
+            ..Default::default()
+        };
+        // The pixels sit at one per unit from the origin, the picture's own
+        // space; scaled to its box should the two ever disagree.
+        let scale = Affine::scale_non_uniform(
+            item.paint_box.width() / bitmap.width as f64,
+            item.paint_box.height() / bitmap.height as f64,
+        );
+        let at = to_sk_transform(view * item.transform * scale);
+        canvas.draw_pixmap(0, 0, pixels, &paint, at, None);
         *builder = path.clear();
         return;
     }

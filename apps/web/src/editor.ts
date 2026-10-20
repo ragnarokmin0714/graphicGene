@@ -23,12 +23,15 @@ export type LayerRow = {
   /** 0 for top-level layers. Rows arrive in panel order: topmost first. */
   depth: number;
   name: string;
-  kind: "group" | "vector" | "text";
+  kind: "group" | "vector" | "text" | "image";
   visible: boolean;
   locked: boolean;
   opacity: number;
   selected: boolean;
 };
+
+/** Pixels as the browser decodes them: straight-alpha RGBA rows. */
+export type DecodedPixels = { width: number; height: number; rgba: Uint8Array };
 
 /** A colour as sRGB bytes with straight alpha, 0–255 each. */
 export type Rgba = [number, number, number, number];
@@ -627,6 +630,35 @@ export class EditorHandle {
   /** TrueType or OpenType bytes, not WOFF. Returns the family name. */
   addFont(sfnt: Uint8Array): string {
     return this.inner.addFont(sfnt);
+  }
+
+  /**
+   * Place a picture in the middle of the view: its file (PNG or JPEG), its
+   * size in pixels as the file says, and its pixels as decoded — straight
+   * alpha, perhaps fewer. Returns the new layer's id.
+   */
+  placeImage(file: Uint8Array, size: [number, number], pixels: DecodedPixels, name: string): string {
+    return this.inner.placeImage(file, size[0], size[1], pixels.width, pixels.height, pixels.rgba, name);
+  }
+
+  /** Moves when pictures may have come in without pixels; ask `missingImages` then. */
+  get imagesVersion(): number {
+    return this.inner.imagesVersion;
+  }
+
+  /** Keys of pictures the core has no pixels for yet. */
+  missingImages(): string[] {
+    return JSON.parse(this.inner.missingImages()) as string[];
+  }
+
+  /** Picture `key`'s file and its type, to decode. */
+  imageFile(key: string): { data: Uint8Array; type: string } {
+    return { data: this.inner.imageFile(key), type: this.inner.imageType(key) };
+  }
+
+  /** Picture `key`'s decoded pixels; false if they are not of a picture the core has. */
+  supplyImage(key: string, pixels: DecodedPixels): boolean {
+    return this.inner.supplyImage(key, pixels.width, pixels.height, pixels.rgba);
   }
 
   get fontFamilies(): string[] {

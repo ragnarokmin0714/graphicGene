@@ -63,7 +63,8 @@ them.
 | Zoom menu → Outlines | Every shape as a thin line, unfilled — `Ctrl/⌘ Y` in Illustrator's shortcuts |
 | `Ctrl/⌘ Z`, `Ctrl/⌘ Shift Z` or `Y` | Undo, redo (`Y` is outlines in Illustrator's shortcuts) |
 | `Ctrl/⌘ O`, `Ctrl/⌘ Shift E` | Open a project file or an SVG, export SVG |
-| SVG from other programs | Open it as a document, paste its markup, or drop the file on the window to add it to this one. Shapes, groups, fills, strokes and gradients come in; text, images, clipping paths, masks, filters and patterns are left out for now, and the status bar says which |
+| `Ctrl/⌘ Shift P`, or the picture button | Place a picture (PNG, JPEG, or anything the browser shows, kept as PNG) in the middle of the view; pasting a screenshot or dropping a picture file on the window does the same. It moves, scales and turns like any layer, and is saved and exported with the document |
+| SVG from other programs | Open it as a document, paste its markup, or drop the file on the window to add it to this one. Shapes, groups, fills, strokes, gradients and embedded PNG and JPEG pictures come in; text, other pictures, clipping paths, masks, filters and patterns are left out for now, and the status bar says which |
 | Export menu | SVG, or PNG at 1×, 2× or 3×, with or without the white page |
 
 ## How it is built

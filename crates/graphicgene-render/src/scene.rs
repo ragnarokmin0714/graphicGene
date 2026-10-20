@@ -11,6 +11,7 @@
 //! they are now. Only a change to the tree's shape rebuilds it.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::doc::{Changes, Document};
@@ -18,6 +19,7 @@ use graphicgene_core::error::Result;
 use graphicgene_core::geom::{
     Affine, BezPath, Bounds, Rect, Shape, empty_bounds, is_empty_bounds, union,
 };
+use graphicgene_core::image::Bitmap;
 use graphicgene_core::node::{BlendMode, FillRule, Node, NodeId, NodeKind, Stroke};
 use graphicgene_core::paint::Paint;
 
@@ -35,6 +37,9 @@ pub fn device_area(view: Affine, area: Bounds) -> Bounds {
     view.transform_rect_bbox(area).inflate(AA_MARGIN, AA_MARGIN)
 }
 
+/// What a picture is drawn as until its pixels come: a light grey.
+const PICTURE_PENDING: LinearRgba = LinearRgba::new(0.6, 0.6, 0.6, 1.0);
+
 /// One drawable, with its world transform and accumulated opacity baked in.
 #[derive(Debug, Clone)]
 pub struct RenderItem {
@@ -44,6 +49,10 @@ pub struct RenderItem {
     pub fill: Option<Paint>,
     pub fill_rule: FillRule,
     pub stroke: Option<Stroke>,
+    /// A placed picture's pixels, drawn over `path`'s box in place of a
+    /// fill. A picture whose pixels have not come yet has none, and is
+    /// drawn as its box in `PICTURE_PENDING`.
+    pub image: Option<Arc<Bitmap>>,
     /// The path's own bounding box, before `transform`: the box a gradient
     /// fill's unit square stretches over.
     pub paint_box: Bounds,
@@ -159,7 +168,7 @@ impl RenderScene {
         let transform = parent_transform * node.common.transform;
         let opacity = parent_opacity * node.common.opacity;
 
-        if let Some(item) = item(id, node, transform, opacity) {
+        if let Some(item) = item(doc, id, node, transform, opacity) {
             self.index.insert(id, self.items.len());
             self.items.push(item);
         }
@@ -188,7 +197,7 @@ impl RenderScene {
         let opacity = parent_opacity * node.common.opacity;
 
         let fresh = if visible {
-            item(id, node, transform, opacity)
+            item(doc, id, node, transform, opacity)
         } else {
             None
         };
@@ -228,9 +237,18 @@ fn ancestry(doc: &Document, id: NodeId) -> Result<(Affine, f32, bool)> {
     Ok((transform, opacity, visible))
 }
 
-/// What `node` draws itself, if anything: a vector's path, or text's glyph
-/// outlines once the layout pass has set them.
-fn item(id: NodeId, node: &Node, transform: Affine, opacity: f32) -> Option<RenderItem> {
+/// What `node` draws itself, if anything: a vector's path, text's glyph
+/// outlines once the layout pass has set them, or a picture.
+fn item(
+    doc: &Document,
+    id: NodeId,
+    node: &Node,
+    transform: Affine,
+    opacity: f32,
+) -> Option<RenderItem> {
+    let picture;
+    let pending;
+    let mut image = None;
     let (path, fill, fill_rule, stroke) = match &node.kind {
         NodeKind::Vector(vector) => (&vector.path, &vector.fill, vector.fill_rule, vector.stroke),
         NodeKind::Text(text) => (
@@ -239,6 +257,12 @@ fn item(id: NodeId, node: &Node, transform: Affine, opacity: f32) -> Option<Rend
             FillRule::NonZero,
             None,
         ),
+        NodeKind::Image(node) => {
+            picture = node.bounds().to_path(0.1);
+            image = doc.image(&node.image).and_then(|i| i.pixels.clone());
+            pending = image.is_none().then_some(Paint::Solid(PICTURE_PENDING));
+            (&picture, &pending, FillRule::NonZero, None)
+        }
         NodeKind::Group(_) => return None,
     };
     let reach = stroke.map_or(0.0, |s: Stroke| s.width * STROKE_REACH);
@@ -252,6 +276,7 @@ fn item(id: NodeId, node: &Node, transform: Affine, opacity: f32) -> Option<Rend
         fill: fill.clone(),
         fill_rule,
         stroke,
+        image,
         paint_box,
         opacity,
         blend_mode: node.common.blend_mode,
