@@ -8,6 +8,8 @@ export const SHIFT = isMac ? "⇧" : "Shift";
 export const ALT = isMac ? "⌥" : "Alt";
 
 export type Shortcut = {
+  /** The command it runs, for the shortcuts page (`commands.ts`); left out for keys that cannot be changed. */
+  id?: string;
   /** `KeyboardEvent.key`, lower-cased. */
   key?: string;
   /**
@@ -33,6 +35,79 @@ export type Shortcut = {
  * shows outlines.
  */
 export type Keymap = "default" | "illustrator";
+
+/** What sets a shortcut off: a key — by character or by place — and its modifiers. */
+export type Binding = Pick<Shortcut, "key" | "code" | "mod" | "shift" | "alt">;
+
+/** The viewer's own keys, by keymap and command: each replaces the command's keys in that keymap; `[]` takes them away. */
+export type ShortcutOverrides = Partial<Record<Keymap, Record<string, Binding[]>>>;
+
+const sameBinding = (a: Binding, b: Binding) =>
+  (a.key ?? "") === (b.key ?? "") &&
+  (a.code ?? "") === (b.code ?? "") &&
+  !!a.mod === !!b.mod &&
+  !!a.shift === !!b.shift &&
+  !!a.alt === !!b.alt;
+
+/** The shortcuts in force in `keymap`, the viewer's keys in place of the defaults they replace. */
+export function withOverrides(
+  shortcuts: readonly Shortcut[],
+  overrides: ShortcutOverrides,
+  keymap: Keymap,
+): Shortcut[] {
+  const own = overrides[keymap] ?? {};
+  const out = shortcuts.filter((s) => s.keymap === undefined || s.keymap === keymap);
+  const kept = out.filter((s) => !(s.id && s.id in own));
+  for (const [id, bindings] of Object.entries(own)) {
+    const command = shortcuts.find((s) => s.id === id && (s.keymap === undefined || s.keymap === keymap));
+    if (!command) continue;
+    for (const binding of bindings) kept.push({ ...binding, id, run: command.run, repeat: command.repeat });
+  }
+  return kept;
+}
+
+/** The commands whose keys in force include `binding`, but for `except`. */
+export function boundTo(shortcuts: readonly Shortcut[], binding: Binding, except: string): string[] {
+  return [
+    ...new Set(shortcuts.filter((s) => s.id && s.id !== except && sameBinding(s, binding)).map((s) => s.id!)),
+  ];
+}
+
+/** Keys whose character Shift or Alt changes are taken by their place; letters by character, as Zhuyin allows. */
+const BY_PLACE = /^(?:Digit\d|Bracket(?:Left|Right)|Quote|Backslash|Minus|Equal|Semicolon|Comma|Period|Slash|Backquote)$/;
+
+/** The binding a key press makes, or null for a modifier pressed alone. */
+export function bindingOf(event: KeyboardEvent): Binding | null {
+  if (["Control", "Meta", "Shift", "Alt", "AltGraph", "CapsLock"].includes(event.key)) return null;
+  const binding: Binding = BY_PLACE.test(event.code) ? { code: event.code } : { key: keyOf(event) };
+  if (event.ctrlKey || event.metaKey) binding.mod = true;
+  if (event.shiftKey) binding.shift = true;
+  if (event.altKey) binding.alt = true;
+  return binding;
+}
+
+const PLACE_NAMES: Record<string, string> = {
+  BracketLeft: "[",
+  BracketRight: "]",
+  Quote: "'",
+  Backslash: "\\",
+  Minus: "−",
+  Equal: "=",
+  Semicolon: ";",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Backquote: "`",
+};
+
+/** A binding as the menus print it: "Ctrl Shift G". */
+export function bindingLabel(binding: Binding): string {
+  const name = binding.code
+    ? (PLACE_NAMES[binding.code] ?? binding.code.replace(/^Digit/, ""))
+    : (binding.key ?? "");
+  const shown = name.length === 1 ? name.toUpperCase() : name[0].toUpperCase() + name.slice(1);
+  return [binding.mod && MOD, binding.alt && ALT, binding.shift && SHIFT, shown].filter(Boolean).join(" ");
+}
 
 /**
  * The key a shortcut means by an event: `key` lower-cased — or, when an
@@ -70,9 +145,11 @@ export function useShortcuts(shortcuts: readonly Shortcut[], keymap: Keymap = "d
       // A key something already handled — Escape closing a menu, or ending
       // a scrub — is not a shortcut as well.
       if (event.defaultPrevented) return;
+      // A text field takes its own keys, and the shortcuts page is not the
+      // document's.
       if (
         event.target instanceof Element &&
-        event.target.closest("input, textarea, select, [contenteditable]")
+        event.target.closest("input, textarea, select, [contenteditable], [data-shortcuts-page]")
       ) {
         return;
       }

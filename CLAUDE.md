@@ -306,7 +306,9 @@ own or Illustrator's (`useKeymap.ts`); a shortcut names a keymap only where
 the two disagree. So are rulers, the grid and snapping to it
 (`useViewPrefs.ts`); the guides themselves are document state, in the core,
 and the grid's spacing reaches the core only as `setGridSnap`. Keyboard shortcuts go through
-`useShortcuts` in `shortcuts.ts`, which matches a key an input method has
+`useShortcuts` in `shortcuts.ts` — a shortcut with an `id` from `commands.ts`
+can be rebound on the shortcuts page, and the viewer's keys replace its
+defaults through `withOverrides` — which matches a key an input method has
 turned into something else ("Process", a Zhuyin symbol) by its place on the
 keyboard, and already skips text fields and keys a
 control has handled (`preventDefault`: the Escape that ends a scrub or

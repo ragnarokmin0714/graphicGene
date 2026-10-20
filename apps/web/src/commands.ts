@@ -1,0 +1,52 @@
+/**
+ * The commands whose keys the shortcuts page can change, in the order it
+ * lists them. A shortcut names its command by `id` (see `App.tsx`); keys
+ * without one — Escape, Enter, the arrows — stay as they are.
+ */
+export type Command = { id: string; label: string; group: string };
+
+export const COMMANDS: readonly Command[] = [
+  { id: "tool.select", label: "Select", group: "Tools" },
+  { id: "tool.direct", label: "Direct select", group: "Tools" },
+  { id: "tool.rect", label: "Rectangle", group: "Tools" },
+  { id: "tool.ellipse", label: "Ellipse", group: "Tools" },
+  { id: "tool.line", label: "Line", group: "Tools" },
+  { id: "tool.pen", label: "Pen", group: "Tools" },
+  { id: "tool.pencil", label: "Pencil", group: "Tools" },
+  { id: "tool.text", label: "Text", group: "Tools" },
+  { id: "tool.eyedropper", label: "Eyedropper", group: "Tools" },
+  { id: "tool.hand", label: "Hand", group: "Tools" },
+  { id: "edit.undo", label: "Undo", group: "Edit" },
+  { id: "edit.redo", label: "Redo", group: "Edit" },
+  { id: "edit.selectAll", label: "Select all", group: "Edit" },
+  { id: "edit.delete", label: "Delete", group: "Edit" },
+  { id: "edit.duplicate", label: "Duplicate", group: "Edit" },
+  { id: "edit.repeat", label: "Transform again", group: "Edit" },
+  { id: "edit.pasteFront", label: "Paste in front", group: "Edit" },
+  { id: "edit.pasteBack", label: "Paste in back", group: "Edit" },
+  { id: "edit.defaultPaint", label: "Default fill and stroke", group: "Edit" },
+  { id: "edit.swapPaint", label: "Swap fill and stroke", group: "Edit" },
+  { id: "arrange.group", label: "Group", group: "Arrange" },
+  { id: "arrange.ungroup", label: "Ungroup", group: "Arrange" },
+  { id: "arrange.mask", label: "Make clipping mask", group: "Arrange" },
+  { id: "arrange.unmask", label: "Release clipping mask", group: "Arrange" },
+  { id: "arrange.forward", label: "Bring forward", group: "Arrange" },
+  { id: "arrange.backward", label: "Send backward", group: "Arrange" },
+  { id: "arrange.front", label: "Bring to front", group: "Arrange" },
+  { id: "arrange.back", label: "Send to back", group: "Arrange" },
+  { id: "arrange.visible", label: "Hide or show", group: "Arrange" },
+  { id: "arrange.locked", label: "Lock or unlock", group: "Arrange" },
+  { id: "view.zoomIn", label: "Zoom in", group: "View" },
+  { id: "view.zoomOut", label: "Zoom out", group: "View" },
+  { id: "view.zoom100", label: "Zoom to 100%", group: "View" },
+  { id: "view.fit", label: "Zoom to fit", group: "View" },
+  { id: "view.outline", label: "Outlines", group: "View" },
+  { id: "view.snapping", label: "Snap to layers", group: "View" },
+  { id: "view.rulers", label: "Rulers", group: "View" },
+  { id: "view.grid", label: "Grid", group: "View" },
+  { id: "view.gridSnap", label: "Snap to grid", group: "View" },
+  { id: "file.save", label: "Save now", group: "File" },
+  { id: "file.open", label: "Open", group: "File" },
+  { id: "file.place", label: "Place image", group: "File" },
+  { id: "file.exportSvg", label: "Export SVG", group: "File" },
+];

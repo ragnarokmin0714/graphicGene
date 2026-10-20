@@ -32,6 +32,8 @@ type Props = {
   hasSelection: boolean;
   keymap: Keymap;
   onKeymap: (keymap: Keymap) => void;
+  /** Open the shortcuts page. */
+  onShortcuts: () => void;
 };
 
 /** PNG scales offered, as in every design tool's export menu. */
@@ -48,6 +50,7 @@ export function Header({
   hasSelection,
   keymap,
   onKeymap,
+  onShortcuts,
 }: Props) {
   // A per-viewer choice, like the theme: not part of the document.
   const [transparent, setTransparent] = useState(false);
@@ -130,7 +133,7 @@ export function Header({
           </DropdownMenuContent>
         </DropdownMenu>
         <Separator orientation="vertical" className="mx-1.5 !h-4" />
-        <ThemeMenu keymap={keymap} onKeymap={onKeymap} />
+        <ThemeMenu keymap={keymap} onKeymap={onKeymap} onShortcuts={onShortcuts} />
       </div>
     </header>
   );

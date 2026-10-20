@@ -33,7 +33,7 @@ them.
 | `V` `A` `R` `O` `\` `P` `N` `T` `I` `H` | Select, Direct select, Rectangle, Ellipse, Line, Pen, Pencil, Text, Eyedropper, Hand — `M` and `L` work for Rectangle and Ellipse too; Polygon and Star are in the dock. Single keys work with Chinese input switched on |
 | Shape panel | A rectangle's corner radius — one for all four, or each on its own — a polygon's sides, a star's points and inner radius; they stay editable until the shape's points are edited by hand |
 | Pencil | Drag to draw freehand; the line is smoothed into a few curves on release, and the pencil stays in hand for the next stroke |
-| Shortcuts | graphicgene's own, close to Figma's, or Illustrator's — pick in the menu behind the theme button. They differ only where noted below |
+| Shortcuts | graphicgene's own, close to Figma's, or Illustrator's — pick in the menu behind the theme button. They differ only where noted below. *Edit shortcuts…* in the same menu changes any command's keys, one by one, kept in this browser |
 | Text | Click to type; double-click text or press `Enter` to edit it; `Esc` or a click away to finish. Fonts load as the text needs them. While typing, the panel's size, colour and Bold (`Ctrl/⌘ B`) change only the selected characters. *Add a font…* in the font menu loads a TTF, OTF or WOFF from disk, kept in the project so it opens the same anywhere |
 | Drag with a shape tool | Draw it — `Shift` for equal sides, `Alt` from the centre |
 | Snapping | Moving and drawing catch on other layers' and the artboard's edges and centres, and on ruler guides, with a red guide; hold `Ctrl/⌘` to skip it for one drag, `Ctrl/⌘ U` or the zoom menu to turn it off |

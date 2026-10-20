@@ -10,7 +10,9 @@ import { Header } from "@/Header";
 import { type LayerActions, LayerPanel } from "@/LayerPanel";
 import { detectPlatform, type OpenedFile, type Platform } from "@/platform";
 import { type ArrangeActions, type PropertyActions, PropertiesPanel } from "@/PropertiesPanel";
-import { MOD, type Shortcut, useShortcuts } from "@/shortcuts";
+import { MOD, type Shortcut, useShortcuts, withOverrides } from "@/shortcuts";
+import { ShortcutsDialog } from "@/ShortcutsDialog";
+import { useShortcutOverrides } from "@/useShortcutOverrides";
 import { Stage } from "@/Stage";
 import { StatusBar, type ViewActions } from "@/StatusBar";
 import { importSvg, looksLikeSvg, skippedNote } from "@/svgImport";
@@ -529,32 +531,32 @@ export function App() {
     toggleGridSnap: () => view.toggle("gridSnap"),
   };
 
-  useShortcuts(
-    [
-      { key: "v", run: () => changeTool("select") },
-      { key: "a", run: () => changeTool("direct") },
-      { key: "i", run: () => changeTool("eyedropper") },
-      { key: "h", run: () => changeTool("hand") },
-      { key: "r", run: () => changeTool("rect") },
-      { key: "o", run: () => changeTool("ellipse") },
+  const shortcuts: Shortcut[] = [
+      { id: "tool.select", key: "v", run: () => changeTool("select") },
+      { id: "tool.direct", key: "a", run: () => changeTool("direct") },
+      { id: "tool.eyedropper", key: "i", run: () => changeTool("eyedropper") },
+      { id: "tool.hand", key: "h", run: () => changeTool("hand") },
+      { id: "tool.rect", key: "r", run: () => changeTool("rect") },
+      { id: "tool.ellipse", key: "o", run: () => changeTool("ellipse") },
       // Illustrator's letters for the same tools; free in both sets.
-      { key: "m", run: () => changeTool("rect") },
-      { key: "l", run: () => changeTool("ellipse") },
-      { key: "p", run: () => changeTool("pen") },
-      { key: "n", run: () => changeTool("pencil") },
-      { key: "\\", code: "Backslash", run: () => changeTool("line") },
-      { key: "t", run: () => changeTool("text") },
+      { id: "tool.rect", key: "m", run: () => changeTool("rect") },
+      { id: "tool.ellipse", key: "l", run: () => changeTool("ellipse") },
+      { id: "tool.pen", key: "p", run: () => changeTool("pen") },
+      { id: "tool.pencil", key: "n", run: () => changeTool("pencil") },
+      { id: "tool.line", key: "\\", code: "Backslash", run: () => changeTool("line") },
+      { id: "tool.text", key: "t", run: () => changeTool("text") },
       // Illustrator's paint keys: D for the defaults, Shift+X to swap.
-      { key: "d", run: () => run((editor) => editor.defaultPaint()) },
-      { key: "x", shift: true, run: () => run((editor) => editor.swapPaint()) },
+      { id: "edit.defaultPaint", key: "d", run: () => run((editor) => editor.defaultPaint()) },
+      { id: "edit.swapPaint", key: "x", shift: true, run: () => run((editor) => editor.swapPaint()) },
       { key: "escape", run: escape },
       { key: "enter", run: enter },
-      { key: "delete", run: () => run((editor) => editor.deleteSelection()) },
-      { key: "backspace", run: () => run((editor) => editor.deleteSelection()) },
-      { key: "a", mod: true, run: () => run((editor) => editor.selectAll()) },
-      { key: "d", mod: true, keymap: "default", run: layerActions.duplicate },
-      { key: "d", mod: true, keymap: "illustrator", run: () => run((editor) => editor.repeatMove()) },
+      { id: "edit.delete", key: "delete", run: () => run((editor) => editor.deleteSelection()) },
+      { id: "edit.delete", key: "backspace", run: () => run((editor) => editor.deleteSelection()) },
+      { id: "edit.selectAll", key: "a", mod: true, run: () => run((editor) => editor.selectAll()) },
+      { id: "edit.duplicate", key: "d", mod: true, keymap: "default", run: layerActions.duplicate },
+      { id: "edit.repeat", key: "d", mod: true, keymap: "illustrator", run: () => run((editor) => editor.repeatMove()) },
       ...(["front", "back"] as const).map((place) => ({
+        id: place === "front" ? "edit.pasteFront" : "edit.pasteBack",
         key: place === "front" ? "f" : "b",
         mod: true,
         keymap: "illustrator" as const,
@@ -564,47 +566,49 @@ export function App() {
         },
       })),
       // Photoshop's binding for the same thing.
-      { key: "j", mod: true, run: layerActions.duplicate },
-      { key: "g", mod: true, run: layerActions.group },
-      { key: "g", mod: true, shift: true, run: layerActions.ungroup },
+      { id: "edit.duplicate", key: "j", mod: true, run: layerActions.duplicate },
+      { id: "arrange.group", key: "g", mod: true, run: layerActions.group },
+      { id: "arrange.ungroup", key: "g", mod: true, shift: true, run: layerActions.ungroup },
       // Illustrator's clipping mask keys, by position: Alt changes the character.
-      { code: "Digit7", mod: true, run: layerActions.makeMask },
-      { code: "Digit7", mod: true, alt: true, run: layerActions.releaseMask },
+      { id: "arrange.mask", code: "Digit7", mod: true, run: layerActions.makeMask },
+      { id: "arrange.unmask", code: "Digit7", mod: true, alt: true, run: layerActions.releaseMask },
       // By position, not character: Shift turns "]" into "}" on most layouts.
-      { code: "BracketRight", mod: true, run: () => layerActions.arrange("forward") },
-      { code: "BracketLeft", mod: true, run: () => layerActions.arrange("backward") },
-      { code: "BracketRight", mod: true, shift: true, run: () => layerActions.arrange("front") },
-      { code: "BracketLeft", mod: true, shift: true, run: () => layerActions.arrange("back") },
-      { key: "h", mod: true, shift: true, run: layerActions.toggleVisible },
-      { key: "l", mod: true, shift: true, run: layerActions.toggleLocked },
-      { key: "z", mod: true, run: undo },
-      { key: "z", mod: true, shift: true, run: redo },
-      { key: "y", mod: true, keymap: "default", run: redo },
-      { key: "y", mod: true, keymap: "illustrator", run: viewActions.toggleOutline },
-      { key: "s", mod: true, run: () => void save(true) },
+      { id: "arrange.forward", code: "BracketRight", mod: true, run: () => layerActions.arrange("forward") },
+      { id: "arrange.backward", code: "BracketLeft", mod: true, run: () => layerActions.arrange("backward") },
+      { id: "arrange.front", code: "BracketRight", mod: true, shift: true, run: () => layerActions.arrange("front") },
+      { id: "arrange.back", code: "BracketLeft", mod: true, shift: true, run: () => layerActions.arrange("back") },
+      { id: "arrange.visible", key: "h", mod: true, shift: true, run: layerActions.toggleVisible },
+      { id: "arrange.locked", key: "l", mod: true, shift: true, run: layerActions.toggleLocked },
+      { id: "edit.undo", key: "z", mod: true, run: undo },
+      { id: "edit.redo", key: "z", mod: true, shift: true, run: redo },
+      { id: "edit.redo", key: "y", mod: true, keymap: "default", run: redo },
+      { id: "view.outline", key: "y", mod: true, keymap: "illustrator", run: viewActions.toggleOutline },
+      { id: "file.save", key: "s", mod: true, run: () => void save(true) },
       // "=" is where "+" lives unshifted; the numpad's "+" needs no Shift.
-      { key: "=", mod: true, run: viewActions.zoomIn },
-      { key: "+", mod: true, run: viewActions.zoomIn },
-      { key: "+", mod: true, shift: true, run: viewActions.zoomIn },
-      { key: "-", mod: true, run: viewActions.zoomOut },
-      { key: "0", mod: true, keymap: "default", run: viewActions.zoomTo100 },
-      { key: "0", mod: true, keymap: "illustrator", run: viewActions.zoomToFit },
-      { key: "1", mod: true, keymap: "illustrator", run: viewActions.zoomTo100 },
-      { code: "Digit1", shift: true, run: viewActions.zoomToFit },
+      { id: "view.zoomIn", key: "=", mod: true, run: viewActions.zoomIn },
+      { id: "view.zoomIn", key: "+", mod: true, run: viewActions.zoomIn },
+      { id: "view.zoomIn", key: "+", mod: true, shift: true, run: viewActions.zoomIn },
+      { id: "view.zoomOut", key: "-", mod: true, run: viewActions.zoomOut },
+      { id: "view.zoom100", key: "0", mod: true, keymap: "default", run: viewActions.zoomTo100 },
+      { id: "view.fit", key: "0", mod: true, keymap: "illustrator", run: viewActions.zoomToFit },
+      { id: "view.zoom100", key: "1", mod: true, keymap: "illustrator", run: viewActions.zoomTo100 },
+      { id: "view.fit", code: "Digit1", shift: true, run: viewActions.zoomToFit },
       // Illustrator's Smart Guides toggle.
-      { key: "u", mod: true, run: viewActions.toggleSnapping },
-      { key: "r", shift: true, keymap: "default", run: viewActions.toggleRulers },
-      { key: "r", mod: true, keymap: "illustrator", run: viewActions.toggleRulers },
-      { code: "Quote", mod: true, run: viewActions.toggleGrid },
-      { code: "Quote", mod: true, shift: true, run: viewActions.toggleGridSnap },
-      { key: "o", mod: true, run: open },
+      { id: "view.snapping", key: "u", mod: true, run: viewActions.toggleSnapping },
+      { id: "view.rulers", key: "r", shift: true, keymap: "default", run: viewActions.toggleRulers },
+      { id: "view.rulers", key: "r", mod: true, keymap: "illustrator", run: viewActions.toggleRulers },
+      { id: "view.grid", code: "Quote", mod: true, run: viewActions.toggleGrid },
+      { id: "view.gridSnap", code: "Quote", mod: true, shift: true, run: viewActions.toggleGridSnap },
+      { id: "file.open", key: "o", mod: true, run: open },
       // Illustrator's Place.
-      { key: "p", mod: true, shift: true, run: () => pictureInput.current?.click() },
-      { key: "e", mod: true, shift: true, run: () => exportSvg() },
+      { id: "file.place", key: "p", mod: true, shift: true, run: () => pictureInput.current?.click() },
+      { id: "file.exportSvg", key: "e", mod: true, shift: true, run: () => exportSvg() },
       ...arrows,
-    ],
-    keymap,
-  );
+  ];
+  // The viewer's own keys in place of the ones they replaced.
+  const { overrides, setOverrides } = useShortcutOverrides();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  useShortcuts(withOverrides(shortcuts, overrides, keymap), keymap);
 
   return (
     <TooltipProvider delayDuration={400}>
@@ -620,6 +624,15 @@ export function App() {
           onExportPng={exportPng}
           keymap={keymap}
           onKeymap={setKeymap}
+          onShortcuts={() => setShortcutsOpen(true)}
+        />
+        <ShortcutsDialog
+          open={shortcutsOpen}
+          onOpenChange={setShortcutsOpen}
+          keymap={keymap}
+          shortcuts={shortcuts}
+          overrides={overrides}
+          onOverrides={setOverrides}
         />
         <input
           ref={fileInput}

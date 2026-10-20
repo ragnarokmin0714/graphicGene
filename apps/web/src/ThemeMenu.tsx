@@ -1,8 +1,9 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Keyboard, Monitor, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -24,7 +25,15 @@ const KEYMAPS: { value: Keymap; label: string }[] = [
 ];
 
 /** Per-viewer preferences: the theme, and which set of shortcuts is in use. */
-export function ThemeMenu({ keymap, onKeymap }: { keymap: Keymap; onKeymap: (keymap: Keymap) => void }) {
+export function ThemeMenu({
+  keymap,
+  onKeymap,
+  onShortcuts,
+}: {
+  keymap: Keymap;
+  onKeymap: (keymap: Keymap) => void;
+  onShortcuts: () => void;
+}) {
   const { preference, setPreference } = useTheme();
   const current = OPTIONS.find((o) => o.value === preference) ?? OPTIONS[2];
 
@@ -57,6 +66,10 @@ export function ThemeMenu({ keymap, onKeymap }: { keymap: Keymap; onKeymap: (key
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        <DropdownMenuItem onSelect={onShortcuts}>
+          <Keyboard />
+          Edit shortcuts…
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
