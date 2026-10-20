@@ -138,7 +138,7 @@ what it needs and what it builds on; none is started.
 
 | Item | What it needs |
 |---|---|
-| Desktop releases published at once | Like reelgene: a tag publishes the installers instead of drafting them, a tag with a `-` as a pre-release. Today v0.4.1 – v0.5.0 sit as drafts nobody else can see. |
+| ~~Desktop releases published at once~~ | **Done 2026-10-20.** Like reelgene: a tag publishes the installers instead of drafting them, a tag with a `-` as a pre-release; a draft left over is filled in and published. v0.4.1 – v0.5.0 still sit as drafts: publishing them is Roger's click on GitHub (or re-running their Desktop workflow). |
 | A shortcut settings page | Rebind keys one by one — left out of issue #3, where the Illustrator preset covered the request. |
 
 ## Later

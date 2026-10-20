@@ -606,8 +606,10 @@ Each milestone is an annotated tag, `vX.Y.0`, on the commit that completes
 it, and the workspace `version` in `Cargo.toml` moves to match in that
 commit — and so does `apps/desktop/src-tauri/Cargo.toml`'s, which the
 desktop app reports as its own. Pushing a version tag runs the Desktop
-workflow, which drafts a GitHub release with the Windows, macOS and Linux
-installers; Roger publishes it. A fix after a tag is a patch tag (`vX.Y.1`). Tags do not deploy —
+workflow, which publishes a GitHub release with the Windows, macOS and
+Linux installers — a pre-release when the tag has a `-` (`v0.6.0-rc.1`).
+Until v0.6 it drafted them; a draft still there is published when its tag's
+workflow runs again. A fix after a tag is a patch tag (`vX.Y.1`). Tags do not deploy —
 Pages deploys from `main` — so pushing an old tag is safe. `v0.1.0` is
 `6a4f6e5`, the last commit before v0.2 work began.
 

@@ -1,8 +1,8 @@
 name: Desktop
 
 # Builds the desktop app on Windows, macOS and Linux. A version tag also
-# drafts a GitHub release with the installers, for Roger to look over and
-# publish; any other run keeps them as workflow artifacts. The web app ships
+# publishes a GitHub release with the installers — a pre-release for a tag
+# with a "-" (v0.6.0-rc.1); any other run keeps them as workflow artifacts. The web app ships
 # from deploy.yml; nothing here touches Pages.
 on:
   push:
@@ -91,17 +91,23 @@ jobs:
       # Each artifact keeps its bundle folder (nsis/, dmg/, deb/) — the
       # common root of the upload's paths — so the installers are one level
       # down. Attaching the folders themselves failed v0.4.0's release. A
-      # draft left by a failed try is filled in rather than created again.
-      - name: Draft a release with the installers
+      # release left by a failed try — or a draft from before releases were
+      # published directly — is filled in and published rather than created
+      # again.
+      - name: Publish a release with the installers
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           files=(installers/*/*)
           ls -l "${files[@]}"
+          prerelease=false
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=true; fi
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft=false --prerelease="$prerelease"
           else
             gh release create "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "graphicgene $GITHUB_REF_NAME" \
+              --verify-tag --prerelease="$prerelease" --title "graphicgene $GITHUB_REF_NAME" \
               --notes "Desktop installers built from $GITHUB_REF_NAME. They are not code-signed: Windows SmartScreen and macOS Gatekeeper warn before the first run."
           fi
