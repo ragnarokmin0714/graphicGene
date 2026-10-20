@@ -766,6 +766,11 @@ export class EditorHandle {
   // Clipboard: the core hands over text and takes it back; the page moves
   // it through the system clipboard.
 
+  /** A right-click at a screen point: pick what is under it, unless it is picked already. */
+  selectUnder(at: Point): void {
+    this.inner.selectUnder(at[0], at[1], HIT_RADIUS);
+  }
+
   /** The selection as clipboard text, or null with nothing selected. */
   copy(): string | null {
     return this.inner.copy() ?? null;

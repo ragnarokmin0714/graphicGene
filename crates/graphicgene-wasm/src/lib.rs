@@ -634,6 +634,15 @@ impl Editor {
         self.session.swap_paint().map_err(to_js)
     }
 
+    /// A right-click at screen point (`x`, `y`): pick what is under it,
+    /// unless it is picked already, before the menu opens.
+    #[wasm_bindgen(js_name = selectUnder)]
+    pub fn select_under(&mut self, x: f64, y: f64, tolerance: f64) -> Result<(), JsError> {
+        let point = self.view.screen_to_document(Point::new(x, y));
+        let tolerance = self.view.screen_distance_to_document(tolerance);
+        self.session.select_under(point, tolerance).map_err(to_js)
+    }
+
     /// Put the selection in a new group, which becomes the selection.
     pub fn group(&mut self) -> Result<bool, JsError> {
         self.session.group_selection().map_err(to_js)

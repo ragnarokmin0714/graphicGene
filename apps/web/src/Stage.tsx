@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { resolveBackdrop } from "@/backdrop";
 import { Canvas } from "@/Canvas";
 import { EYEDROPPER_CURSOR, PEN_CURSOR } from "@/cursors";
@@ -31,6 +32,8 @@ type Props = {
   nextFill: () => Rgba;
   /** Rulers and the grid: the viewer's choice. */
   view: ViewPrefs;
+  /** The right-click menu's items; the press picks what it is on first. */
+  menu: React.ReactNode;
 };
 
 type PointerState = { at: Point } & Keys;
@@ -82,7 +85,7 @@ function isTextField(target: EventTarget | null): boolean {
  * (`pointerDown`); this component pans the view, finds the selection handle
  * under a press — handles are screen-sized — and picks the cursor.
  */
-export function Stage({ editor, revision, run, tool, nextFill, view }: Props) {
+export function Stage({ editor, revision, run, tool, nextFill, view, menu }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<DragKind | null>(null);
   const lastPointer = useRef<PointerState | null>(null);
@@ -273,7 +276,16 @@ export function Stage({ editor, revision, run, tool, nextFill, view }: Props) {
     // The hand tool's presses are panning too: the core never sees them.
     const pans = event.button === 1 || (event.button === 0 && (spaceHeld.current || tool === "hand"));
     if (event.button !== 0 && !pans) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // A drag whose release never arrived — let go outside the window, or
+    // its capture lost — is finished as it stands, not undone, before the
+    // next one starts.
+    if (dragging.current) finishDrag(null);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer the browser no longer counts as down: the press goes on
+      // without capture, and the window's release still ends it.
+    }
     const p = toScreen(viewportRef.current, event);
     const keys = keysOf(event);
     lastPointer.current = { at: p, ...keys };
@@ -327,27 +339,44 @@ export function Stage({ editor, revision, run, tool, nextFill, view }: Props) {
     setCursor(cursorAt(p));
   };
 
-  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+  /**
+   * End the drag in progress, keeping what it did: at `at` (screen), or
+   * where it last was when the release itself never came.
+   */
+  const finishDrag = (at: Point | null) => {
     const kind = dragging.current;
     if (!kind) return;
     dragging.current = null;
     if (kind === "core") run((ed) => ed.pointerUp());
     if (kind === "guide") {
       // Dropped back on a ruler, the guide goes.
-      const at = toScreen(viewportRef.current, event);
-      run((ed) => ed.endGuide(view.rulers && (at[0] < RULER || at[1] < RULER)));
+      const drop = at ?? lastPointer.current?.at ?? null;
+      const onRuler = !!drop && view.rulers && (drop[0] < RULER || drop[1] < RULER);
+      run((ed) => ed.endGuide(onRuler));
     }
-    setCursor(cursorAt(toScreen(viewportRef.current, event)));
   };
 
-  // A drag the browser takes away (a system gesture, a lost capture) is
-  // abandoned rather than committed half-way.
-  const onPointerAbort = () => {
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return;
+    const at = toScreen(viewportRef.current, event);
+    finishDrag(at);
+    setCursor(cursorAt(at));
+  };
+
+  // A drag the system takes over — a touch turned into a pan, a pen
+  // leaving range — is abandoned: what it meant is not known.
+  const onPointerCancel = () => {
     const kind = dragging.current;
     if (!kind) return;
     dragging.current = null;
     if (kind === "core" || kind === "guide") run((ed) => ed.pointerCancel());
   };
+
+  // A capture lost mid-drag is not the user changing their mind: the drag
+  // keeps where it got to, as a release there would. (Losing it after the
+  // release, as every drag does, finds nothing left to end.) Undoing it
+  // instead was what put shapes back where they started.
+  const onLostCapture = () => finishDrag(null);
 
   const onPointerLeave = () => {
     if (!dragging.current && core?.clearHover()) setHoverTick((t) => t + 1);
@@ -362,6 +391,17 @@ export function Stage({ editor, revision, run, tool, nextFill, view }: Props) {
   };
 
   return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        asChild
+        // Picked before the menu opens, so its items act on what was
+        // clicked — or, on empty canvas, on nothing: paste, select all.
+        onContextMenu={(event) => {
+          if (dragging.current) return;
+          const p = toScreen(viewportRef.current, event);
+          run((ed) => ed.selectUnder(p));
+        }}
+      >
     <div
       ref={viewportRef}
       data-viewport
@@ -371,12 +411,20 @@ export function Stage({ editor, revision, run, tool, nextFill, view }: Props) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerAbort}
-      onLostPointerCapture={onPointerAbort}
+      onPointerCancel={onPointerCancel}
+      onLostPointerCapture={onLostCapture}
       onPointerLeave={onPointerLeave}
       onDoubleClick={onDoubleClick}
-      // The middle button's default is autoscroll; here it pans.
-      onMouseDown={(event) => event.button === 1 && event.preventDefault()}
+      onMouseDown={(event) => {
+        // The middle button's default is autoscroll; here it pans. And a
+        // press that has just opened text to type must keep the text
+        // field focused: the browser's own default for a press on the
+        // canvas, which comes after ours, would move focus away from it,
+        // and the typing would go nowhere.
+        if (event.button === 1 || (event.button === 0 && editor.current?.mode === "text")) {
+          event.preventDefault();
+        }
+      }}
     >
       <Canvas editor={editor} revision={revision} />
       {overlay && view.grid && core && <Grid artboard={overlay.artboard.rect} zoom={core.zoom} />}
@@ -386,6 +434,9 @@ export function Stage({ editor, revision, run, tool, nextFill, view }: Props) {
       )}
       {overlay?.text && <TextField key={overlay.text.id} text={overlay.text} run={run} />}
     </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="min-w-52">{menu}</ContextMenuContent>
+    </ContextMenu>
   );
 }
 
@@ -407,6 +458,12 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
     if (!element) return;
     element.focus();
     element.setSelectionRange(element.value.length, element.value.length);
+    // Once more after the press that opened it is over, should anything
+    // in the meantime have taken focus away.
+    const again = requestAnimationFrame(() => {
+      if (document.activeElement !== element) element.focus();
+    });
+    return () => cancelAnimationFrame(again);
   }, []);
   useLayoutEffect(() => {
     const element = field.current;
@@ -460,8 +517,10 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
         // The core draws no ligatures, so the field's caret must not expect them.
         fontVariantLigatures: "none",
       }}
-      // Presses in the field place the caret; they are not canvas presses.
+      // Presses in the field place the caret; they are not canvas presses,
+      // and its right-click menu is the browser's, with spelling and paste.
       onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
       onInput={(event) => {
         const content = event.currentTarget.value;

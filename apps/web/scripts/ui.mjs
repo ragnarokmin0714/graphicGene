@@ -573,6 +573,65 @@ try {
   check(!status().includes("Drag points"), "without the double-click starting an edit");
   await checkScreen("after editing points");
 
+  section("Drags the browser interrupts");
+  await key("Escape");
+  await key("Escape");
+  await key("r");
+  await drag([600, 420], [700, 500], { ctrlKey: true });
+  const interrupted = frame();
+  // The capture lost mid-drag, as a browser can take it: the move stays.
+  await pointer("pointerdown", 650, 460);
+  await pointer("pointermove", 670, 460);
+  await pointer("pointermove", 690, 460);
+  await act(async () => surface().dispatchEvent(new window.PointerEvent("lostpointercapture", { bubbles: true, pointerId: 1 })));
+  check(frame() !== interrupted && frame().startsWith("640,420"), `a drag whose capture is lost keeps where it got to (${frame()})`);
+  await pointer("pointerup", 690, 460);
+  // A release that never came: the next press finishes the drag, not undo it.
+  await pointer("pointerdown", 680, 460);
+  await pointer("pointermove", 700, 460);
+  await pointer("pointerdown", 100, 100);
+  await pointer("pointerup", 100, 100);
+  // Only where the second drag left it is the shape under (750, 460).
+  await click(750, 460);
+  check(frame()?.startsWith("660,420"), `a release that never came: the next press keeps the drag (${frame()})`);
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  check(!document.querySelector('[role="alert"]'), "each drag one undo step, no error");
+  // The text tool's press keeps the browser from taking focus off the field.
+  await key("t");
+  await pointer("pointerdown", 120, 600);
+  const textPress = new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+  await act(async () => surface().dispatchEvent(textPress));
+  await pointer("pointerup", 120, 600);
+  check(textPress.defaultPrevented, "a press that opens text keeps the browser from moving focus");
+  await key("Escape");
+  await key("Escape");
+
+  section("The canvas's right-click menu");
+  await key("r");
+  await drag([300, 420], [380, 480], { ctrlKey: true });
+  await key("Escape");
+  const beforeMenu = layerCount();
+  const rightClick = (x, y) =>
+    act(async () => {
+      const [clientX, clientY] = toScreen(x, y);
+      surface().dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX, clientY, button: 2 }));
+    });
+  const menuItem = (label) => [...document.querySelectorAll('[role="menuitem"]')].find((i) => i.textContent.startsWith(label));
+  await rightClick(340, 450);
+  check(!!menuItem("Copy") && menuItem("Copy").getAttribute("aria-disabled") !== "true", "right-clicking a shape picks it and offers Copy");
+  check(status().includes("1 selected"), "the shape under it is selected");
+  await press(menuItem("Copy"));
+  await rightClick(10, 590);
+  check(menuItem("Copy")?.getAttribute("aria-disabled") === "true" && !status().includes("selected"), "on empty canvas: nothing picked, Copy off");
+  await press(menuItem("Paste"));
+  await wait(20);
+  check(layerCount() === beforeMenu + 1, "Paste from the menu pastes what was copied");
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  check(layerCount() === beforeMenu - 1, "undo takes the paste and the shape away");
+
   section("Zoom and pan");
   await key("a", { ctrlKey: true });
   const moved = (from, dx, dy) =>

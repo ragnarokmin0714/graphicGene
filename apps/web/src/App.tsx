@@ -10,7 +10,12 @@ import { Header } from "@/Header";
 import { type LayerActions, LayerPanel } from "@/LayerPanel";
 import { detectPlatform, type OpenedFile, type Platform } from "@/platform";
 import { type ArrangeActions, type PropertyActions, PropertiesPanel } from "@/PropertiesPanel";
-import { MOD, type Shortcut, useShortcuts, withOverrides } from "@/shortcuts";
+import { type Keymap, MOD, SHIFT, type Shortcut, useShortcuts, withOverrides } from "@/shortcuts";
+import {
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+} from "@/components/ui/context-menu";
 import { ShortcutsDialog } from "@/ShortcutsDialog";
 import { useShortcutOverrides } from "@/useShortcutOverrides";
 import { Stage } from "@/Stage";
@@ -388,6 +393,47 @@ export function App() {
   }
 
   /**
+   * Cut or copy from a menu: the clipboard events only come with the keys,
+   * so the text goes out through the Clipboard API, which a click allows.
+   * Kept here as well, for Paste and Paste in Front or Back.
+   */
+  async function copyOut(cut: boolean) {
+    const text = run((editor) => (cut ? editor.cut() : editor.copy()));
+    if (!text) return;
+    lastClip.current = text;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      setNotice("Copied for pasting here; this browser kept it from the system clipboard");
+    }
+  }
+
+  /**
+   * Paste from a menu: the system clipboard when the browser lets the page
+   * read it (it may ask first), else what was last copied here.
+   */
+  async function pasteIn() {
+    let text: string | null = null;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      text = null;
+    }
+    text ||= lastClip.current;
+    if (!text) {
+      setNotice("Nothing to paste");
+      return;
+    }
+    const clip = text;
+    if (run((editor) => editor.paste(clip))) {
+      lastClip.current = clip;
+      return;
+    }
+    if (looksLikeSvg(clip)) await pasteSvg(clip);
+    else setNotice("What is on the clipboard is not something to paste here");
+  }
+
+  /**
    * SVG markup into the document, on top, as one undo step: pasted, or
    * from a file dropped on the window (`file` names it).
    */
@@ -694,6 +740,17 @@ export function App() {
               tool={tool}
               nextFill={nextFill}
               view={view.prefs}
+              menu={
+                <CanvasMenu
+                  selected={selectionCount > 0}
+                  keymap={keymap}
+                  onCut={() => void copyOut(true)}
+                  onCopy={() => void copyOut(false)}
+                  onPaste={() => void pasteIn()}
+                  layers={layerActions}
+                  onSelectAll={() => run((editor) => editor.selectAll())}
+                />
+              }
             />
             <ToolDock
               tool={tool}
@@ -728,5 +785,87 @@ export function App() {
         />
       </div>
     </TooltipProvider>
+  );
+}
+
+/**
+ * The canvas's right-click menu: the clipboard and the commands people look
+ * for there, each with its key. A right-click picks what it lands on first.
+ */
+function CanvasMenu({
+  selected,
+  keymap,
+  onCut,
+  onCopy,
+  onPaste,
+  layers,
+  onSelectAll,
+}: {
+  selected: boolean;
+  keymap: Keymap;
+  onCut: () => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  layers: LayerActions;
+  onSelectAll: () => void;
+}) {
+  return (
+    <>
+      <ContextMenuItem disabled={!selected} onSelect={onCut}>
+        Cut
+        <ContextMenuShortcut>{MOD} X</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!selected} onSelect={onCopy}>
+        Copy
+        <ContextMenuShortcut>{MOD} C</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={onPaste}>
+        Paste
+        <ContextMenuShortcut>{MOD} V</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!selected} onSelect={layers.duplicate}>
+        Duplicate
+        <ContextMenuShortcut>
+          {MOD} {keymap === "illustrator" ? "J" : "D"}
+        </ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!selected} variant="destructive" onSelect={layers.remove}>
+        Delete
+        <ContextMenuShortcut>Del</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem disabled={!selected} onSelect={layers.group}>
+        Group
+        <ContextMenuShortcut>{MOD} G</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!selected} onSelect={layers.ungroup}>
+        Ungroup
+        <ContextMenuShortcut>
+          {MOD} {SHIFT} G
+        </ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!selected} onSelect={layers.makeMask}>
+        Make clipping mask
+        <ContextMenuShortcut>{MOD} 7</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem disabled={!selected} onSelect={() => layers.arrange("front")}>
+        Bring to front
+        <ContextMenuShortcut>
+          {MOD} {SHIFT} ]
+        </ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!selected} onSelect={() => layers.arrange("back")}>
+        Send to back
+        <ContextMenuShortcut>
+          {MOD} {SHIFT} [
+        </ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem onSelect={onSelectAll}>
+        Select all
+        <ContextMenuShortcut>{MOD} A</ContextMenuShortcut>
+      </ContextMenuItem>
+    </>
   );
 }

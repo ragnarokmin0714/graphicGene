@@ -140,6 +140,20 @@ The last of the 2026-10-20 candidates, built the same day.
 | ~~Your own fonts~~ | **Done 2026-10-20.** *Add a font…* in the font menu: a TTF, OTF or WOFF (unwrapped in the page; WOFF2 is refused, there being no Brotli in the browser's streams) goes into the document's `fonts`, base64, under a hash of its bytes, and into the session's fonts; loading a project or pasting text set in it sets it up again (`sync_document_fonts`), and a saved file drops fonts no text uses. The page hands them to the browser too, for the text field. |
 | ~~A shortcut settings page~~ | **Done 2026-10-20.** *Edit shortcuts…* in the preferences menu: every command with an id (`commands.ts`) and its keys in the keymap in use; a command's button records the next press as its key, taking it from any command that had it, and says so; reset one or all. Kept per viewer and per keymap in localStorage (`useShortcutOverrides`), applied over App's table (`withOverrides`). Escape, Enter and the arrows stay fixed. Owed: tooltips and menus still print the default keys. |
 
+## v0.9.1 — first browser feedback · done, `v0.9.1`
+
+Roger's first look at v0.6–v0.9 in a browser, 2026-10-20: text that could
+not be started or vanished, drags that sometimes ended back where they
+began, and cut and paste he could not find. Neither of the first two
+shows in the jsdom checks, which have no browser defaults and no pointer
+capture to lose; both now have checks that act as a browser does.
+
+| Item | What it needs |
+|---|---|
+| ~~Typing that went nowhere~~ | **Done 2026-10-20.** A press that opens text focused the text field from our handler, and then the browser's own default for a press on the canvas moved focus away again — sometimes, by timing. The canvas now keeps that default from running when the press has started typing, and the field takes focus once more after the press, should anything have taken it. |
+| ~~Drags that sprang back~~ | **Done 2026-10-20.** Losing pointer capture mid-drag cancelled the drag, putting the shape back; a release that never arrived left the drag open for the next press to cancel. Now a lost capture finishes the drag where it got to, and a press with a drag still open finishes that first. Only `pointercancel`, the system taking over, still abandons one. |
+| ~~Cut and paste, where they can be seen~~ | **Done 2026-10-20.** They were keys only. A right-click menu on the canvas, which picks what it lands on, has cut, copy and paste — through the Clipboard API, falling back to what was copied here when the browser will not let the page read the clipboard — and duplicate, delete, group, clipping mask, arrange and select all. |
+
 ## Next — not scheduled
 
 What is left of the 2026-10-20 list, for Roger to pick from with whatever

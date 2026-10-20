@@ -52,6 +52,7 @@ them.
 | Properties panel | The buttons at the top align the selection — several layers with each other, one with the artboard — or space three or more out evenly. Type a value and press `Enter`; `↑` `↓` step it (`Shift` for 10); drag a field's label sideways to scrub; `Esc` puts back what was being typed or scrubbed |
 | Colour swatch | Opens a picker: drag in the square or along the hue and opacity strips, or pick a preset |
 | Layers panel | Double-click a name to rename it; the eye and lock on a row hide and lock it; drag rows to reorder, onto the middle of a group to put them inside; right-click for more |
+| Right-click on the canvas | Cut, copy, paste, duplicate, delete, group, clipping mask, arrange, select all — on what was right-clicked |
 | `Ctrl/⌘ C` `X` `V`, `Ctrl/⌘ D` or `J` | Copy, cut, paste — in place, into this document or another tab's — and duplicate. In Illustrator's shortcuts `Ctrl/⌘ D` is Transform Again: the last move once more, copying again after an `Alt`-drag |
 | `Ctrl/⌘ F` `B` (Illustrator's) | Paste in front of or behind the selection, in place — what was last copied or pasted here |
 | `Ctrl/⌘ G`, `Ctrl/⌘ Shift G` | Group, ungroup |

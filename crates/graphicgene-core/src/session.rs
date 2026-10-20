@@ -1228,6 +1228,20 @@ impl Session {
         self.execute_some(command)
     }
 
+    /// What a right-click picks before its menu opens: the layer under
+    /// `point`, unless it is selected already — then the selection stays,
+    /// so the menu acts on all of it — or nothing, on empty canvas.
+    pub fn select_under(&mut self, point: Point, tolerance: f64) -> Result<()> {
+        self.end_interaction()?;
+        match hit::hit_test(&self.document, point, tolerance)? {
+            Some(id) if self.selection.contains(id) => {}
+            Some(id) => self.selection.set([id]),
+            None => self.selection.clear(),
+        }
+        self.hover = None;
+        Ok(())
+    }
+
     /// Put the selection in a new group, which becomes the selection.
     pub fn group_selection(&mut self) -> Result<bool> {
         self.end_interaction()?;
