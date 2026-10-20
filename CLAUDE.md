@@ -43,18 +43,21 @@ front and behind, and outline view. v0.6, drawing and layout, is tagged
 handles, Alt mid-drag, Transform Again for scales and turns), shapes that
 keep their recipe (rounded corners, polygons, stars), the line and pencil
 tools, the artboard's size in the properties panel, rulers with guides, a
-grid, and desktop releases published rather than drafted.
+grid, and desktop releases published rather than drafted. v0.7, files and
+other programs, is tagged `v0.7.0`: SVG opened, pasted or dropped in through
+a lazily fetched importer module, placed pictures, PDF export, and
+exporting the selection alone.
 What is next, and the known architectural debt, is in `ROADMAP.md`.
 
 **Verified — the bar for any change:**
 
-- `cargo test --workspace` — 204 tests, including a randomized check that
+- `cargo test --workspace` — 233 tests, including a randomized check that
   incremental redraws equal full redraws pixel for pixel, through a zoomed
   view too
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - the web build (`tsc -b` + Vite)
 - `pnpm smoke` — the real wasm module end to end, asserting on pixels
-- `pnpm ui` — the React app driven in jsdom against the real core: 295
+- `pnpm ui` — the React app driven in jsdom against the real core: 323
   checks, including zoom and pan, the properties panel and its colour
   picker, the layer panel's rename, toggles and drag to reorder, the
   clipboard, the desktop app's storage through a stand-in for its Rust
@@ -534,11 +537,11 @@ changes; the 2026-09-27 column is before incremental rendering.
 | drag one shape (update + pixels to canvas) | 9.36 ms | 0.12 ms, with the snapping scan |
 | drag everything (worst case: all damaged) | — | 9.4 ms |
 | frame with nothing changed (selection, hover) | 9.31 ms | 0.001 ms |
-| hover hit-test | 0.097 ms | 0.013 ms |
+| hover hit-test | 0.097 ms | 0.012 ms |
 | read the layer rows | 0.62 ms, twice a frame | 0.71 ms, only when they change |
-| pan, 1440×900 viewport at 2x (shift + strip) | — | 0.94 ms |
+| pan, 1440×900 viewport at 2x (shift + strip) | — | 0.82 ms |
 | zoom, same viewport (full redraw) | — | 20 ms |
-| read the properties panel's values, every frame of a drag | — | 0.006 ms (one node), 0.15 ms (all 500) |
+| read the properties panel's values, every frame of a drag | — | 0.007 ms (one node), 0.15 ms (all 500) |
 
 Pan read 0.69 ms when it landed; on 2026-09-28 the same build measured
 0.9 ms, so treat that as this box's variance, not a regression. The
@@ -550,8 +553,9 @@ Current shipped size, so regressions are visible rather than gradual:
 
 | Asset | Raw | Gzip |
 |---|---|---|
-| wasm (wasm-opt applied) | 1,143 KB | 451 KB |
-| js (React + Radix + app) | 491 KB | 157 KB |
+| wasm (wasm-opt applied) | 1,244 KB | 494 KB |
+| wasm: the SVG importer, fetched on first use | 519 KB | 229 KB |
+| js (React + Radix + app) | 498 KB | 159 KB |
 | js chunk: Noto Sans TC's unicode ranges, fetched after start-up | 82 KB | 34 KB |
 | css (incl. tw-animate-css) | 45 KB | 9 KB |
 | font (Inter, latin subset) | 48 KB | — |
@@ -560,7 +564,9 @@ The wasm was 999 KB / 393 KB at v0.3; v0.5 added 82 KB / 35 KB — mostly
 tiny-skia's gradient shaders and dash code, which gradients and dashed
 strokes stopped the linker from stripping, and the new core modules.
 v0.6 added 62 KB / 23 KB: kurbo's rounded rectangles, the shape recipes'
-serde, the pencil, guides and the snapping that goes with them.
+serde, the pencil, guides and the snapping that goes with them. v0.7
+added 101 KB / 43 KB: tiny-skia's pixmap drawing for pictures, the PDF
+writer, and kurbo's stroker (a selection's crop takes strokes' outlines).
 
 The browser fetches only the Inter subsets whose unicode-range the page uses,
 so the other subset files in `dist/` cost nothing unless that script appears.

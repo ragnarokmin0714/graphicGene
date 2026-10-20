@@ -108,12 +108,9 @@ the shapes and layout aids every editor has.
 | ~~Grid~~ | **Done 2026-10-20.** `Ctrl '` draws a grid over the artboard — every 10 units, stronger every 100, the fine lines dropped below 6 px — as two CSS gradients, costing the canvas nothing. `Ctrl Shift '` snaps moves and new shapes to it (`SnapTo::grid`, the nearest of a grid line and a layer's edge wins). Both, and the rulers, are per viewer in localStorage. |
 | ~~Desktop releases published at once~~ | **Done 2026-10-20.** Like reelgene: a tag publishes the installers instead of drafting them, a tag with a `-` as a pre-release; a draft left over is filled in and published. v0.4.1 – v0.5.0 still sit as drafts: publishing them is Roger's click on GitHub (or re-running their Desktop workflow). |
 
-## Next — v0.7 to v0.9
+## v0.7 — files and other programs · done, `v0.7.0`
 
-The rest of the 2026-10-20 candidates, in the order announced to Roger.
-None is started.
-
-**v0.7 — files and other programs**
+Artwork in from other programs and out for print, built on 2026-10-20.
 
 | Item | What it needs |
 |---|---|
@@ -121,6 +118,11 @@ None is started.
 | ~~Place images~~ | **Done 2026-10-20.** `NodeKind::Image` (`image.rs`): the file kept as it came in the document's store under a hash of its bytes, once however many layers show it, base64 in the project file (format 5) and on the clipboard, written into exported SVG as a data URL; a saved file drops what nothing shows. Decoding is the browser's (`images.ts`: `createImageBitmap`, at most 4096 px on the longer side), the pixels handed to the core premultiplied and drawn by tiny-skia straight from wasm memory, without a copy; until they come a picture is a grey box. `Ctrl Shift P` (Illustrator's Place) or the header button, pasting a screenshot, or dropping a file; other formats the browser shows are kept as PNG. The SVG importer brings in embedded PNG and JPEG too, and embedded SVG as layers. Clipping waits for clipping masks (v0.8). |
 | ~~PDF export~~ | **Done 2026-10-20.** `pdf.rs`, hand-written like `svg.rs`, no new dependency: one page the artboard's size, a unit to a point; paths with even-odd, strokes with caps, joins and dashes, opacity and blend modes as graphics states, gradients as axial and radial shadings (stitched functions for three stops or more) clipped to the shape, text as its outlines, JPEG pictures passed through as they are and PNG ones as pixels with a soft mask. Opacity is baked per shape as the renderer does, not as transparency groups. Owed: a gradient stop's own transparency is drawn opaque, and PNG pixels go in uncompressed (the core has no deflate). The core test prints the file with poppler where it is installed and checks the colours. |
 | ~~Export the selection~~ | **Done 2026-10-20.** `clipboard::extract` lifts the selected layers into a document of their own — on the page where they were, with the opacity their groups gave them, pictures and text layout carried along — on an artboard cropped to what they paint (a stroke's outline from kurbo's stroker, so a mitred corner is not cut off); SVG, PDF and PNG then export that unchanged. A *Selection only* tick in the Export menu; files are named `graphicgene-selection.*`. |
+
+## Next — v0.8 and v0.9
+
+The rest of the 2026-10-20 candidates, in the order announced to Roger.
+None is started.
 
 **v0.8 — appearance**
 
