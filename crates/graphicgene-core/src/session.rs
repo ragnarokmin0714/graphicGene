@@ -1031,7 +1031,12 @@ impl Session {
         if self.pen.is_some() {
             return Ok(None);
         }
-        properties::properties(&self.document, self.selection.ids())
+        let mut found = properties::properties(&self.document, self.selection.ids())?;
+        // Typing with characters selected: the text's values are theirs.
+        if let (Some(p), Some((id, start, end))) = (&mut found, self.text_range()) {
+            properties::of_characters(&self.document, id, start, end, p)?;
+        }
+        Ok(found)
     }
 
     /// Show a change to the selection without recording it. The first
@@ -1039,6 +1044,13 @@ impl Session {
     /// replaces the last. Returns false, doing nothing, while the pen, a
     /// drag or a path-edit drag is in progress, or with nothing selected.
     pub fn preview_property(&mut self, property: Property) -> Result<bool> {
+        // Typing with characters selected, size, weight and colour go to
+        // them alone, as part of the typing.
+        if let Some(change) = properties::span_change(&property)
+            && self.text_range().is_some()
+        {
+            return self.preview_span(&change);
+        }
         if self.property_edit.is_none() {
             if self.pen.is_some()
                 || self.gesture.is_some()
@@ -1059,6 +1071,9 @@ impl Session {
     /// anything changed: a value dragged back to where it started records
     /// nothing.
     pub fn commit_property(&mut self) -> Result<bool> {
+        if self.commit_span() {
+            return Ok(true);
+        }
         match self.property_edit.take() {
             Some(edit) => edit.commit(&mut self.document, &mut self.journal),
             None => Ok(false),
@@ -1068,6 +1083,9 @@ impl Session {
     /// Abandon the previews, putting back the values from before the first.
     /// Returns whether an edit was open.
     pub fn cancel_property(&mut self) -> Result<bool> {
+        if self.cancel_span()? {
+            return Ok(true);
+        }
         let Some(edit) = self.property_edit.take() else {
             return Ok(false);
         };

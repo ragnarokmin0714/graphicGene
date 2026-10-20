@@ -19,7 +19,7 @@ use crate::geom::{Affine, BezPath, Size};
 use crate::node::{BlendMode, Effects, Node, NodeId, NodeKind, Stroke};
 use crate::paint::Paint;
 use crate::shape::Primitive;
-use crate::text::TextStyle;
+use crate::text::{TextSpan, TextStyle};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Command {
@@ -91,9 +91,11 @@ pub enum Command {
         path: BezPath,
         primitive: Option<Box<Primitive>>,
     },
+    /// A text's characters, and the spans styling them.
     SetText {
         id: NodeId,
         content: String,
+        spans: Vec<TextSpan>,
     },
     SetTextStyle {
         id: NodeId,
@@ -300,14 +302,16 @@ impl Command {
                 })
             }
 
-            Command::SetText { id, content } => {
+            Command::SetText { id, content, spans } => {
                 let NodeKind::Text(text) = &mut doc.get_mut(*id)?.kind else {
                     return Err(CoreError::NotText(*id));
                 };
                 let previous = std::mem::replace(&mut text.content, content.clone());
+                let previous_spans = std::mem::replace(&mut text.spans, spans.clone());
                 Ok(Command::SetText {
                     id: *id,
                     content: previous,
+                    spans: previous_spans,
                 })
             }
 

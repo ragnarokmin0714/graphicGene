@@ -50,7 +50,7 @@ pub fn run(doc: &mut Document, fonts: &Fonts, fonts_seen: &mut u64) -> Result<bo
         if text.layout_key == key {
             continue;
         }
-        let layout = Arc::new(text::layout(fonts, &text.content, &text.style));
+        let layout = Arc::new(text::layout_text(fonts, text));
         if let NodeKind::Text(text) = &mut doc.get_mut(id)?.kind {
             text.layout = Some(layout);
             text.layout_key = key;

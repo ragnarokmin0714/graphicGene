@@ -22,6 +22,8 @@ pub struct Fonts {
 #[derive(Debug)]
 struct Font {
     family: String,
+    /// 100 to 900, from the font's OS/2 table: 400 regular, 700 bold.
+    weight: u16,
     data: Box<[u8]>,
 }
 
@@ -30,8 +32,10 @@ impl Fonts {
     pub fn add(&mut self, data: Vec<u8>) -> Result<String> {
         let face = ttf_parser::Face::parse(&data, 0).map_err(|_| CoreError::BadFont)?;
         let family = family_name(&face).ok_or(CoreError::BadFont)?;
+        let weight = face.weight().to_number();
         self.faces.push(Font {
             family: family.clone(),
+            weight,
             data: data.into_boxed_slice(),
         });
         self.version += 1;
@@ -53,19 +57,18 @@ impl Fonts {
         self.version
     }
 
-    /// Every face, parsed, with whether it belongs to `family`: the text's
-    /// own faces first, then the rest, which characters fall back to.
-    pub(crate) fn faces_for(&self, family: &str) -> Vec<ttf_parser::Face<'_>> {
+    /// Every face, parsed, with whether it belongs to `family` and its
+    /// weight: the text's own faces first, then the rest, which characters
+    /// fall back to.
+    pub(crate) fn faces_for(&self, family: &str) -> Vec<(ttf_parser::Face<'_>, bool, u16)> {
         let own = self.faces.iter().filter(|f| f.family == family);
         let others = self.faces.iter().filter(|f| f.family != family);
         own.chain(others)
-            .filter_map(|font| ttf_parser::Face::parse(&font.data, 0).ok())
+            .filter_map(|font| {
+                let face = ttf_parser::Face::parse(&font.data, 0).ok()?;
+                Some((face, font.family == family, font.weight))
+            })
             .collect()
-    }
-
-    /// How many of `faces_for(family)` are the family's own.
-    pub(crate) fn own_faces(&self, family: &str) -> usize {
-        self.faces.iter().filter(|f| f.family == family).count()
     }
 }
 

@@ -232,6 +232,10 @@ impl Page {
                         FillRule::NonZero,
                         None,
                     );
+                    for (fill, glyphs) in &layout.coloured {
+                        let rule = FillRule::NonZero;
+                        self.shape(pdf, glyphs, world, opacity, blend, Some(fill), rule, None);
+                    }
                 }
             }
             NodeKind::Image(image) => self.image(doc, pdf, image, world, opacity, blend),

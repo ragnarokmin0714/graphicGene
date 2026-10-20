@@ -122,15 +122,31 @@ fn write_node(
                 return Ok(());
             };
             let d = layout.path.to_svg();
-            if d.is_empty() {
+            let label = escape(&text.content);
+            if layout.coloured.is_empty() {
+                if d.is_empty() {
+                    return Ok(());
+                }
+                let fill = fill_attrs(text.fill.as_ref(), &indent, out, gradients);
+                let _ = writeln!(
+                    out,
+                    r#"{indent}<path{attrs} aria-label="{label}" d="{d}"{fill}/>"#
+                );
                 return Ok(());
             }
-            let fill = fill_attrs(text.fill.as_ref(), &indent, out, gradients);
-            let label = escape(&text.content);
-            let _ = writeln!(
-                out,
-                r#"{indent}<path{attrs} aria-label="{label}" d="{d}"{fill}/>"#
-            );
+            // Spans in their own colours: a path per colour, in one group
+            // that carries the text's place and name.
+            let _ = writeln!(out, r#"{indent}<g{attrs} aria-label="{label}">"#);
+            let inner = format!("{indent}  ");
+            if !d.is_empty() {
+                let fill = fill_attrs(text.fill.as_ref(), &inner, out, gradients);
+                let _ = writeln!(out, r#"{inner}<path d="{d}"{fill}/>"#);
+            }
+            for (paint, glyphs) in &layout.coloured {
+                let fill = fill_attrs(Some(paint), &inner, out, gradients);
+                let _ = writeln!(out, r#"{inner}<path d="{}"{fill}/>"#, glyphs.to_svg());
+            }
+            let _ = writeln!(out, "{indent}</g>");
         }
         // The file itself goes in, as a data URL: an SVG that names a file
         // next to it breaks when it is sent on alone.

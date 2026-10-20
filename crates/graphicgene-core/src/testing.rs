@@ -12,6 +12,8 @@ pub struct TestFont {
     glyphs: Vec<(char, u16)>,
     kerning: Vec<(char, char, i16)>,
     gpos: bool,
+    /// Written in an OS/2 table when set; without one a font is regular.
+    weight: Option<u16>,
 }
 
 pub const UNITS_PER_EM: u16 = 1000;
@@ -27,7 +29,14 @@ impl TestFont {
             glyphs: Vec::new(),
             kerning: Vec::new(),
             gpos: false,
+            weight: None,
         }
+    }
+
+    /// A face of this weight: 700 for bold.
+    pub fn weight(mut self, weight: u16) -> Self {
+        self.weight = Some(weight);
+        self
     }
 
     /// A glyph for `c`, `advance` units wide.
@@ -77,6 +86,9 @@ impl TestFont {
             (b"name", name(&self.family)),
         ];
         let (glyf, loca) = glyf_loca(&glyphs);
+        if let Some(weight) = self.weight {
+            tables.push((b"OS/2", os2(weight)));
+        }
         tables.push((b"glyf", glyf));
         tables.push((b"loca", loca));
         let mut pairs: Vec<(u16, u16, i16)> = self
@@ -94,6 +106,26 @@ impl TestFont {
         }
         sfnt(tables)
     }
+}
+
+/// OS/2 version 0: nothing in it matters but the weight. Its fsSelection
+/// leaves the line metrics to `hhea`.
+fn os2(weight: u16) -> Vec<u8> {
+    let mut out = Vec::with_capacity(78);
+    be16(&mut out, 0); // version
+    be16(&mut out, 500); // xAvgCharWidth
+    be16(&mut out, weight);
+    be16(&mut out, 5); // usWidthClass: normal
+    out.resize(out.len() + 2 + 20 + 2 + 10 + 16 + 4, 0);
+    be16(&mut out, 0); // fsSelection
+    be16(&mut out, 0x20); // usFirstCharIndex
+    be16(&mut out, 0xffff); // usLastCharIndex
+    be16(&mut out, ASCENDER as u16);
+    be16(&mut out, DESCENDER as u16);
+    be16(&mut out, 0); // sTypoLineGap
+    be16(&mut out, ASCENDER as u16);
+    be16(&mut out, (-DESCENDER) as u16);
+    out
 }
 
 fn be16(out: &mut Vec<u8>, v: u16) {

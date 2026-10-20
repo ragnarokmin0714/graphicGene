@@ -24,7 +24,7 @@ use crate::node::{
 };
 use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
 use crate::shape::{MAX_SIDES, MIN_SIDES, Primitive};
-use crate::text::{TextAlign, TextNode, TextStyle};
+use crate::text::{SpanChange, TextAlign, TextNode, TextSpan, TextStyle};
 
 /// The smallest width or height a field can set, in document units: a frame
 /// scaled to nothing could never be scaled back.
@@ -105,7 +105,9 @@ pub struct Properties {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextProperties {
     pub family: Shared<String>,
+    /// Character by character, spans included.
     pub size: Shared<f64>,
+    pub weight: Shared<u16>,
     pub line_height: Shared<f64>,
     pub align: Shared<TextAlign>,
 }
@@ -181,6 +183,8 @@ pub enum Property {
     /// Text only, as are the rest.
     FontFamily(String),
     FontSize(f64),
+    /// 100 to 900: 400 regular, 700 bold.
+    FontWeight(u16),
     /// A multiple of the font size.
     LineHeight(f64),
     TextAlign(TextAlign),
@@ -227,10 +231,14 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
             _ => None,
         })
         .collect();
+    // A text's coloured spans are fills too.
     let fills = vectors
         .iter()
         .map(|v| v.fill.clone())
-        .chain(texts.iter().map(|t| t.fill.clone()));
+        .chain(texts.iter().flat_map(|t| {
+            std::iter::once(t.fill.clone())
+                .chain(t.spans.iter().filter_map(|s| s.fill.clone().map(Some)))
+        }));
     let strokes = || vectors.iter().filter_map(|v| v.stroke);
     let recipes: Vec<Primitive> = vectors.iter().filter_map(|v| recipe(v)).collect();
     let radii: Vec<[f64; 4]> = recipes
@@ -257,7 +265,18 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
     };
     let text = (!texts.is_empty()).then(|| TextProperties {
         family: Shared::of(texts.iter().map(|t| t.style.family.clone())).expect("some text"),
-        size: Shared::of(texts.iter().map(|t| t.style.size)).expect("some text"),
+        size: Shared::of(
+            texts
+                .iter()
+                .flat_map(|t| resolved(t, |o| o.size, t.style.size)),
+        )
+        .unwrap_or(Shared::Same(texts[0].style.size)),
+        weight: Shared::of(
+            texts
+                .iter()
+                .flat_map(|t| resolved(t, |o| o.weight, t.style.weight)),
+        )
+        .unwrap_or(Shared::Same(texts[0].style.weight)),
         line_height: Shared::of(texts.iter().map(|t| t.style.line_height)).expect("some text"),
         align: Shared::of(texts.iter().map(|t| t.style.align)).expect("some text"),
     });
@@ -324,6 +343,7 @@ enum Look {
     Text {
         fill: Option<Paint>,
         style: TextStyle,
+        spans: Vec<TextSpan>,
     },
 }
 
@@ -341,6 +361,7 @@ impl Look {
             NodeKind::Text(t) => Look::Text {
                 fill: t.fill.clone(),
                 style: t.style.clone(),
+                spans: t.spans.clone(),
             },
         }
     }
@@ -428,7 +449,7 @@ impl PropertyEdit {
                         });
                     }
                 }
-                (NodeKind::Text(t), Look::Text { fill, style }) => {
+                (NodeKind::Text(t), Look::Text { fill, style, spans }) => {
                     if t.fill != *fill {
                         let fill = t.fill.clone();
                         commands.push(Command::SetFill { id, fill });
@@ -436,6 +457,13 @@ impl PropertyEdit {
                     if t.style != *style {
                         let style = t.style.clone();
                         commands.push(Command::SetTextStyle { id, style });
+                    }
+                    if t.spans != *spans {
+                        commands.push(Command::SetText {
+                            id,
+                            content: t.content.clone(),
+                            spans: t.spans.clone(),
+                        });
                     }
                 }
                 _ => {}
@@ -476,9 +504,10 @@ impl PropertyEdit {
                     v.path.clone_from(path);
                     v.primitive.clone_from(primitive);
                 }
-                (NodeKind::Text(t), Look::Text { fill, style }) => {
+                (NodeKind::Text(t), Look::Text { fill, style, spans }) => {
                     t.fill.clone_from(fill);
                     t.style.clone_from(style);
+                    t.spans.clone_from(spans);
                 }
                 _ => {}
             }
@@ -545,7 +574,10 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
         Property::Fill(color) => {
             let fill = color.map(Paint::Solid);
             paint(doc, ids, |v| v.fill.clone_from(&fill))?;
-            text(doc, ids, |t| t.fill.clone_from(&fill))?;
+            text(doc, ids, |t| {
+                t.fill.clone_from(&fill);
+                t.clear_overrides(&SpanChange::Fill(Paint::Solid(LinearRgba::BLACK)));
+            })?;
         }
         Property::FillKind(kind) => fills(doc, ids, |fill| {
             let made = match (kind, &*fill) {
@@ -645,8 +677,15 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
         }
         Property::FontFamily(ref family) => text(doc, ids, |t| t.style.family.clone_from(family))?,
         Property::FontSize(size) if size.is_finite() => {
-            text(doc, ids, |t| t.style.size = size.max(MIN_FONT_SIZE))?;
+            text(doc, ids, |t| {
+                t.style.size = size.max(MIN_FONT_SIZE);
+                t.clear_overrides(&SpanChange::Size(0.0));
+            })?;
         }
+        Property::FontWeight(weight) => text(doc, ids, |t| {
+            t.style.weight = weight.clamp(100, 900);
+            t.clear_overrides(&SpanChange::Weight(0));
+        })?,
         Property::LineHeight(height) if height.is_finite() => {
             text(doc, ids, |t| {
                 t.style.line_height = height.max(MIN_LINE_HEIGHT)
@@ -758,6 +797,66 @@ fn length_or_zero(length: f64) -> f64 {
     } else {
         0.0
     }
+}
+
+/// The change to a span a property makes: size, weight and a solid
+/// colour can be given to characters; the rest only to the whole text.
+pub fn span_change(property: &Property) -> Option<SpanChange> {
+    Some(match *property {
+        Property::FontSize(size) if size.is_finite() => SpanChange::Size(size.max(MIN_FONT_SIZE)),
+        Property::FontWeight(weight) => SpanChange::Weight(weight.clamp(100, 900)),
+        Property::Fill(Some(color)) => SpanChange::Fill(Paint::Solid(color)),
+        _ => return None,
+    })
+}
+
+/// The values of characters `start..end` of text `id`, in place of the
+/// whole text's: what the panel shows while they are selected.
+pub fn of_characters(
+    doc: &Document,
+    id: NodeId,
+    start: usize,
+    end: usize,
+    p: &mut Properties,
+) -> Result<()> {
+    let NodeKind::Text(text) = &doc.get(id)?.kind else {
+        return Ok(());
+    };
+    let overrides = text.overrides();
+    let picked = &overrides[start.min(overrides.len())..end.min(overrides.len())];
+    if picked.is_empty() {
+        return Ok(());
+    }
+    if let Some(t) = &mut p.text {
+        t.size =
+            Shared::of(picked.iter().map(|o| o.size.unwrap_or(text.style.size))).unwrap_or(t.size);
+        t.weight = Shared::of(picked.iter().map(|o| o.weight.unwrap_or(text.style.weight)))
+            .unwrap_or(t.weight);
+    }
+    p.fill = Shared::of(
+        picked
+            .iter()
+            .map(|o| o.fill.clone().or_else(|| text.fill.clone())),
+    );
+    Ok(())
+}
+
+/// One property of each of a text's characters: its span's, else the
+/// text's own.
+fn resolved<T: Copy>(
+    text: &TextNode,
+    field: impl Fn(&crate::text::Overrides) -> Option<T>,
+    own: T,
+) -> Vec<T> {
+    if text.spans.is_empty() {
+        return vec![own];
+    }
+    let all: Vec<T> = text
+        .overrides()
+        .iter()
+        .map(|o| field(o).unwrap_or(own))
+        .collect();
+    if all.is_empty() { vec![own] } else { all }
 }
 
 fn text(doc: &mut Document, ids: &[NodeId], mut change: impl FnMut(&mut TextNode)) -> Result<()> {

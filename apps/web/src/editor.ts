@@ -108,6 +108,8 @@ export type Properties = {
   text?: {
     family: string | Mixed;
     size: number | Mixed;
+    /** 400 regular, 700 bold. */
+    weight: number | Mixed;
     lineHeight: number | Mixed;
     align: TextAlign | Mixed;
   };
@@ -121,6 +123,7 @@ export type PropertyChange =
   | { height: number }
   | { rotation: number }
   | { opacity: number }
+  | { fontWeight: number }
   | { blendMode: BlendModeName }
   /** The same shadow on every selected layer, or none. */
   | { shadow: Shadow | null }
@@ -718,11 +721,16 @@ export class EditorHandle {
   }
 
   /** Characters no font at hand has: family → the characters. */
-  missingGlyphs(): Record<string, string> {
-    return JSON.parse(this.inner.missingGlyphs()) as Record<string, string>;
+  missingGlyphs(): { family: string; weight: number; chars: string }[] {
+    return JSON.parse(this.inner.missingGlyphs()) as { family: string; weight: number; chars: string }[];
   }
 
   /** What the text field holds now; drawn, not recorded. */
+  /** The characters selected in the text field, counted in characters: what the panel styles while typing. */
+  setTextSelection(start: number, end: number): void {
+    this.inner.setTextSelection(start, end);
+  }
+
   previewText(content: string): boolean {
     return this.inner.previewText(content);
   }

@@ -13,7 +13,7 @@ use crate::command::Command;
 use crate::error::{CoreError, Result};
 use crate::geom::{Affine, Point, Rect};
 use crate::node::{Node, NodeId, NodeKind};
-use crate::text::{TextNode, TextStyle};
+use crate::text::{SpanChange, TextNode, TextSpan, TextStyle};
 
 use super::Session;
 
@@ -27,8 +27,15 @@ pub(super) struct TextEdit {
     /// Made for this edit: in the tree but not the journal until it is
     /// committed with something in it.
     created: bool,
-    /// What it said before.
+    /// What it said before, and how it was styled.
     original: String,
+    original_spans: Vec<TextSpan>,
+    /// The characters selected in the text field, `start..end`: what the
+    /// panel's size, weight and colour apply to while typing.
+    range: Option<(usize, usize)>,
+    /// The spans before the panel's previews began, to restore between
+    /// them, as a property edit restores the nodes.
+    span_base: Option<Vec<TextSpan>>,
 }
 
 /// The text being typed, for the shell's text field. Document space.
@@ -64,17 +71,21 @@ impl Session {
         self.glyphs_version
     }
 
-    /// Characters the document's text uses that no font at hand has, by
-    /// the family they were wanted in: what the app layer could fetch.
-    pub fn missing_glyphs(&self) -> Result<BTreeMap<String, BTreeSet<char>>> {
-        let mut missing: BTreeMap<String, BTreeSet<char>> = BTreeMap::new();
+    /// Characters the document's text uses that no font at hand has in the
+    /// weight they are wanted in, by the family and weight: what the app
+    /// layer could fetch.
+    pub fn missing_glyphs(&self) -> Result<BTreeMap<(String, u16), BTreeSet<char>>> {
+        let mut missing: BTreeMap<(String, u16), BTreeSet<char>> = BTreeMap::new();
         for id in self.document.walk() {
             if let NodeKind::Text(text) = &self.document.get(id)?.kind
                 && let Some(layout) = &text.layout
-                && !layout.missing.is_empty()
             {
-                let wanted = missing.entry(text.style.family.clone()).or_default();
-                wanted.extend(layout.missing.iter().copied());
+                for &(weight, c) in &layout.missing {
+                    missing
+                        .entry((text.style.family.clone(), weight))
+                        .or_default()
+                        .insert(c);
+                }
             }
         }
         Ok(missing)
@@ -105,6 +116,9 @@ impl Session {
             id,
             created: true,
             original: String::new(),
+            original_spans: Vec::new(),
+            range: None,
+            span_base: None,
         });
         Ok(id)
     }
@@ -124,6 +138,9 @@ impl Session {
             id,
             created: false,
             original: text.content.clone(),
+            original_spans: text.spans.clone(),
+            range: None,
+            span_base: None,
         });
         self.selection.set([id]);
         self.hover = None;
@@ -137,7 +154,62 @@ impl Session {
         };
         let id = edit.id;
         if let NodeKind::Text(text) = &mut self.document.get_mut(id)?.kind {
-            content.clone_into(&mut text.content);
+            text.retext(content);
+        }
+        Ok(true)
+    }
+
+    /// The characters selected in the text field, `start..end`, counted in
+    /// characters. While some are, the panel's size, weight and colour
+    /// change only them; with none, the whole text.
+    pub fn set_text_selection(&mut self, start: usize, end: usize) {
+        if let Some(edit) = &mut self.text_edit {
+            edit.range = (start < end).then_some((start, end));
+        }
+    }
+
+    /// The selected characters and the text they are in, while typing with
+    /// some selected.
+    pub(super) fn text_range(&self) -> Option<(NodeId, usize, usize)> {
+        let edit = self.text_edit.as_ref()?;
+        let (start, end) = edit.range?;
+        Some((edit.id, start, end))
+    }
+
+    /// Show `change` on the selected characters, in place of the last one
+    /// shown. Kept with the typing: committed or cancelled with it.
+    pub(super) fn preview_span(&mut self, change: &SpanChange) -> Result<bool> {
+        let Some((id, start, end)) = self.text_range() else {
+            return Ok(false);
+        };
+        let NodeKind::Text(text) = &mut self.document.get_mut(id)?.kind else {
+            return Ok(false);
+        };
+        let edit = self.text_edit.as_mut().expect("a range is in an edit");
+        let base = edit.span_base.get_or_insert_with(|| text.spans.clone());
+        text.spans.clone_from(base);
+        text.restyle(start, end, change);
+        Ok(true)
+    }
+
+    /// Keep what `preview_span` showed. False if it showed nothing.
+    pub(super) fn commit_span(&mut self) -> bool {
+        self.text_edit
+            .as_mut()
+            .is_some_and(|edit| edit.span_base.take().is_some())
+    }
+
+    /// Put the spans back as they were before `preview_span`.
+    pub(super) fn cancel_span(&mut self) -> Result<bool> {
+        let Some(edit) = self.text_edit.as_mut() else {
+            return Ok(false);
+        };
+        let Some(base) = edit.span_base.take() else {
+            return Ok(false);
+        };
+        let id = edit.id;
+        if let NodeKind::Text(text) = &mut self.document.get_mut(id)?.kind {
+            text.spans = base;
         }
         Ok(true)
     }
@@ -146,11 +218,13 @@ impl Session {
     /// does existing text emptied; a layer named after its text follows it.
     /// Returns the node, if it is still there.
     pub fn commit_text(&mut self) -> Result<Option<NodeId>> {
+        self.commit_span();
         let Some(edit) = self.text_edit.take() else {
             return Ok(None);
         };
         let id = edit.id;
         let content = self.text_content(id)?;
+        let spans = self.text_spans(id)?;
         let blank = content.trim().is_empty();
 
         if edit.created {
@@ -165,10 +239,10 @@ impl Session {
             return Ok(Some(id));
         }
 
-        if content == edit.original {
+        if content == edit.original && spans == edit.original_spans {
             return Ok(Some(id));
         }
-        self.set_text_content(id, &edit.original)?;
+        self.set_text_content(id, &edit.original, &edit.original_spans)?;
         if blank {
             self.journal
                 .execute(&mut self.document, Command::Detach { id })?;
@@ -178,6 +252,7 @@ impl Session {
         let mut commands = vec![Command::SetText {
             id,
             content: content.clone(),
+            spans,
         }];
         if self.document.get(id)?.common.name == layer_name(&edit.original) {
             let name = layer_name(&content);
@@ -198,7 +273,7 @@ impl Session {
             self.document.detach(edit.id)?;
             self.selection.retain_attached(&self.document);
         } else {
-            self.set_text_content(edit.id, &edit.original)?;
+            self.set_text_content(edit.id, &edit.original, &edit.original_spans)?;
         }
         Ok(true)
     }
@@ -230,9 +305,17 @@ impl Session {
         }
     }
 
-    fn set_text_content(&mut self, id: NodeId, content: &str) -> Result<()> {
+    fn text_spans(&self, id: NodeId) -> Result<Vec<TextSpan>> {
+        match &self.document.get(id)?.kind {
+            NodeKind::Text(text) => Ok(text.spans.clone()),
+            _ => Err(CoreError::NotText(id)),
+        }
+    }
+
+    fn set_text_content(&mut self, id: NodeId, content: &str, spans: &[TextSpan]) -> Result<()> {
         if let NodeKind::Text(text) = &mut self.document.get_mut(id)?.kind {
             content.clone_into(&mut text.content);
+            spans.clone_into(&mut text.spans);
         }
         Ok(())
     }

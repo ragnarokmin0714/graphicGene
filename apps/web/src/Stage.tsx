@@ -412,6 +412,28 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
     const element = field.current;
     if (element) element.scrollLeft = element.scrollTop = 0;
   });
+  // What is selected is what the panel's size, weight and colour change.
+  // Listened for natively, on everything that can move it: React's
+  // onSelect is pieced together from other events. The field counts UTF-16
+  // units; the core, characters.
+  const reported = useRef("");
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    const report = () => {
+      const { value, selectionStart, selectionEnd } = element;
+      const at = (i: number) => Array.from(value.slice(0, i)).length;
+      const [start, end] = [at(selectionStart), at(selectionEnd)];
+      if (reported.current === `${start} ${end}`) return;
+      reported.current = `${start} ${end}`;
+      run((ed) => ed.setTextSelection(start, end));
+    };
+    const events = ["select", "selectionchange", "keyup", "pointerup", "input"];
+    for (const type of events) element.addEventListener(type, report);
+    return () => {
+      for (const type of events) element.removeEventListener(type, report);
+    };
+  }, [run]);
 
   const line = text.size * text.lineHeight;
   const slack = text.size * 2;
@@ -449,6 +471,14 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
         if (event.key === "Escape") {
           event.preventDefault();
           run((ed) => ed.escape());
+        }
+        // Bold, as in every editor: the selection's, or the whole text's.
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
+          event.preventDefault();
+          run((ed) => {
+            const bold = ed.properties()?.text?.weight === 700;
+            ed.setProperty({ fontWeight: bold ? 400 : 700 });
+          });
         }
       }}
     />

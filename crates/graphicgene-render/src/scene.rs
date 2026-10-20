@@ -23,6 +23,7 @@ use graphicgene_core::geom::{
 use graphicgene_core::image::Bitmap;
 use graphicgene_core::node::{BlendMode, Effects, FillRule, Node, NodeId, NodeKind, Stroke};
 use graphicgene_core::paint::Paint;
+use graphicgene_core::text::TextLayout;
 
 /// Antialiasing touches up to a pixel beyond a shape's edge — a *device*
 /// pixel, whatever the zoom, which is why it is added after the view
@@ -54,6 +55,9 @@ pub struct RenderItem {
     /// fill. A picture whose pixels have not come yet has none, and is
     /// drawn as its box in `PICTURE_PENDING`.
     pub image: Option<Arc<Bitmap>>,
+    /// Glyphs whose span gives them a fill of their own, drawn after
+    /// `path`, in the same place.
+    pub coloured: Option<Arc<TextLayout>>,
     /// The path's own bounding box, before `transform`: the box a gradient
     /// fill's unit square stretches over.
     pub paint_box: Bounds,
@@ -475,14 +479,16 @@ fn item(
     let picture;
     let pending;
     let mut image = None;
+    let mut coloured = None;
     let (path, fill, fill_rule, stroke) = match &node.kind {
         NodeKind::Vector(vector) => (&vector.path, &vector.fill, vector.fill_rule, vector.stroke),
-        NodeKind::Text(text) => (
-            &text.layout.as_ref()?.path,
-            &text.fill,
-            FillRule::NonZero,
-            None,
-        ),
+        NodeKind::Text(text) => {
+            let layout = text.layout.as_ref()?;
+            if !layout.coloured.is_empty() {
+                coloured = Some(layout.clone());
+            }
+            (&layout.path, &text.fill, FillRule::NonZero, None)
+        }
         NodeKind::Image(node) => {
             picture = node.bounds().to_path(0.1);
             image = doc.image(&node.image).and_then(|i| i.pixels.clone());
@@ -492,7 +498,10 @@ fn item(
         NodeKind::Group(_) => return None,
     };
     let reach = stroke.map_or(0.0, |s: Stroke| s.width * STROKE_REACH);
-    let paint_box = path.bounding_box();
+    let paint_box = match &coloured {
+        Some(layout) => layout.ink_bounds(),
+        None => path.bounding_box(),
+    };
     let bounds = transform.transform_rect_bbox(paint_box.inflate(reach, reach));
     Some(RenderItem {
         node: id,
@@ -503,6 +512,7 @@ fn item(
         fill_rule,
         stroke,
         image,
+        coloured,
         paint_box,
         opacity,
         blend_mode,

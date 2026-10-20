@@ -9,6 +9,7 @@ import {
   AlignStartVertical,
   AlignVerticalDistributeCenter,
   Blend,
+  Bold,
   ChevronDown,
   Droplet,
   MoveHorizontal,
@@ -52,6 +53,7 @@ import type {
 } from "@/editor";
 import { FIELD, HexField, NumberField } from "@/fields";
 import { IconButton } from "@/IconButton";
+import { MOD } from "@/shortcuts";
 import { FAMILY_NAMES } from "@/fonts";
 
 export type PropertyActions = {
@@ -231,7 +233,18 @@ function Sections({
 
       {p.text && (
         <Section title="Text">
-          <FamilyMenu family={p.text.family} onSet={(fontFamily) => onSet({ fontFamily })} />
+          <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1">
+              <FamilyMenu family={p.text.family} onSet={(fontFamily) => onSet({ fontFamily })} />
+            </div>
+            <IconButton
+              label="Bold"
+              icon={<Bold />}
+              active={p.text.weight === 700}
+              shortcut={[MOD, "B"]}
+              onClick={() => onSet({ fontWeight: p.text?.weight === 700 ? 400 : 700 })}
+            />
+          </div>
           <div className="grid grid-cols-2 gap-1.5">
             <NumberField
               name="Font size"

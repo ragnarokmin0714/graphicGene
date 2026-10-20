@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use kurbo::{Affine, BezPath, Point, Rect};
+use kurbo::{Affine, BezPath, Point, Rect, Shape};
 use serde::{Deserialize, Serialize};
 use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
 use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
@@ -37,6 +37,10 @@ pub enum TextAlign {
     Right,
 }
 
+/// Regular and bold: the weights the bundled families come in.
+pub const REGULAR: u16 = 400;
+pub const BOLD: u16 = 700;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextStyle {
     /// A family name; the session's fonts supply its faces.
@@ -46,6 +50,17 @@ pub struct TextStyle {
     /// A multiple of the size.
     pub line_height: f64,
     pub align: TextAlign,
+    /// 100 to 900, as CSS's `font-weight`; written only when not regular.
+    #[serde(default = "regular", skip_serializing_if = "is_regular")]
+    pub weight: u16,
+}
+
+fn regular() -> u16 {
+    REGULAR
+}
+
+fn is_regular(weight: &u16) -> bool {
+    *weight == REGULAR
 }
 
 impl Default for TextStyle {
@@ -55,8 +70,41 @@ impl Default for TextStyle {
             size: 24.0,
             line_height: 1.2,
             align: TextAlign::Left,
+            weight: REGULAR,
         }
     }
+}
+
+/// Characters `start..end` of a text — counted in characters, not bytes —
+/// set differently from the rest: each field given overrides the text's
+/// own. A text keeps its spans sorted, apart and never empty.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextSpan {
+    pub start: usize,
+    pub end: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Paint>,
+}
+
+/// One character's overrides: a span's fields, without its extent.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Overrides {
+    pub size: Option<f64>,
+    pub weight: Option<u16>,
+    pub fill: Option<Paint>,
+}
+
+/// A change to a stretch of characters: the panel's size, weight or
+/// colour, applied to what is selected while typing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpanChange {
+    Size(f64),
+    Weight(u16),
+    Fill(Paint),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +112,9 @@ pub struct TextNode {
     pub content: String,
     pub style: TextStyle,
     pub fill: Option<Paint>,
+    /// Stretches set in another size, weight or colour; see `TextSpan`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<TextSpan>,
     /// Outlines and the text box, from the layout pass. Not saved: they
     /// follow from the content, the style and the fonts at hand.
     #[serde(skip)]
@@ -80,9 +131,115 @@ impl TextNode {
             content: content.into(),
             style,
             fill: fill.map(Paint::Solid),
+            spans: Vec::new(),
             layout: None,
             layout_key: 0,
         }
+    }
+
+    /// Every character's overrides, in order.
+    pub fn overrides(&self) -> Vec<Overrides> {
+        let mut out = vec![Overrides::default(); self.content.chars().count()];
+        for span in &self.spans {
+            let end = span.end.min(out.len());
+            for o in &mut out[span.start.min(end)..end] {
+                *o = Overrides {
+                    size: span.size,
+                    weight: span.weight,
+                    fill: span.fill.clone(),
+                };
+            }
+        }
+        out
+    }
+
+    /// Spans from per-character overrides: runs of equal ones, merged.
+    fn set_overrides(&mut self, overrides: &[Overrides]) {
+        self.spans.clear();
+        let mut i = 0;
+        while i < overrides.len() {
+            let o = &overrides[i];
+            let mut end = i + 1;
+            while end < overrides.len() && overrides[end] == *o {
+                end += 1;
+            }
+            if *o != Overrides::default() {
+                self.spans.push(TextSpan {
+                    start: i,
+                    end,
+                    size: o.size,
+                    weight: o.weight,
+                    fill: o.fill.clone(),
+                });
+            }
+            i = end;
+        }
+    }
+
+    /// Give characters `start..end` `change`.
+    pub fn restyle(&mut self, start: usize, end: usize, change: &SpanChange) {
+        let mut overrides = self.overrides();
+        let end = end.min(overrides.len());
+        for o in &mut overrides[start.min(end)..end] {
+            match change {
+                SpanChange::Size(size) => o.size = Some(*size),
+                SpanChange::Weight(weight) => o.weight = Some(*weight),
+                SpanChange::Fill(fill) => o.fill = Some(fill.clone()),
+            }
+        }
+        self.set_overrides(&overrides);
+    }
+
+    /// Drop every span's override of one kind — the panel set it for the
+    /// whole text.
+    pub fn clear_overrides(&mut self, kind: &SpanChange) {
+        let mut overrides = self.overrides();
+        for o in &mut overrides {
+            match kind {
+                SpanChange::Size(_) => o.size = None,
+                SpanChange::Weight(_) => o.weight = None,
+                SpanChange::Fill(_) => o.fill = None,
+            }
+        }
+        self.set_overrides(&overrides);
+    }
+
+    /// Take new content, carrying the spans over: what was typed takes the
+    /// style of the character before it — or after, at the start — as in
+    /// any text editor; what was deleted takes its spans with it. The
+    /// change is found as the part between what the two share at each end.
+    pub fn retext(&mut self, content: &str) {
+        if self.spans.is_empty() {
+            content.clone_into(&mut self.content);
+            return;
+        }
+        let old: Vec<char> = self.content.chars().collect();
+        let new: Vec<char> = content.chars().collect();
+        let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let max_suffix = old.len().min(new.len()) - prefix;
+        let suffix = old
+            .iter()
+            .rev()
+            .zip(new.iter().rev())
+            .take(max_suffix)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let overrides = self.overrides();
+        let typed = new.len() - prefix - suffix;
+        let like = if prefix > 0 {
+            overrides[prefix - 1].clone()
+        } else {
+            overrides
+                .get(old.len() - suffix)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let mut next = Vec::with_capacity(new.len());
+        next.extend_from_slice(&overrides[..prefix]);
+        next.extend(std::iter::repeat_n(like, typed));
+        next.extend_from_slice(&overrides[old.len() - suffix..]);
+        content.clone_into(&mut self.content);
+        self.set_overrides(&next);
     }
 
     /// The text box, or where it will be before the first layout: one empty
@@ -97,128 +254,241 @@ impl TextNode {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLayout {
-    /// Every glyph's outline in the node's own space: y down, the text
-    /// box's top-left corner at the origin.
+    /// The outlines of the glyphs in the text's own fill, in the node's
+    /// own space: y down, the text box's top-left corner at the origin.
     pub path: BezPath,
+    /// Glyphs whose span gives them a fill of their own, by fill.
+    pub coloured: Vec<(Paint, BezPath)>,
     /// As wide as the longest line, a line height per line.
     pub bounds: Rect,
-    /// Characters no font at hand has, so nothing was drawn for them. The
-    /// app layer may fetch fonts that do.
-    pub missing: BTreeSet<char>,
+    /// Characters no font at hand has in the weight they are wanted in,
+    /// by that weight: drawn in another weight or not at all. The app
+    /// layer may fetch fonts that have them.
+    pub missing: BTreeSet<(u16, char)>,
+}
+
+impl TextLayout {
+    /// The box of every glyph, whatever its fill.
+    pub fn ink_bounds(&self) -> Rect {
+        self.coloured
+            .iter()
+            .map(|(_, path)| path.bounding_box())
+            .fold(self.path.bounding_box(), |a, b| a.union(b))
+    }
 }
 
 /// Set `content` in `style` with the fonts at hand.
 pub fn layout(fonts: &Fonts, content: &str, style: &TextStyle) -> TextLayout {
-    let faces = fonts.faces_for(&style.family);
-    let mut shaper = Shaper {
-        kern_lookups: vec![None; faces.len()],
-        faces: &faces,
-        own: fonts.own_faces(&style.family),
-        size: style.size,
-        missing: BTreeSet::new(),
-        last_face: 0,
-    };
+    layout_with(fonts, content, style, &[])
+}
 
+/// Set a text node: its content in its style, character by character as
+/// its spans override it.
+pub fn layout_text(fonts: &Fonts, text: &TextNode) -> TextLayout {
+    layout_with(fonts, &text.content, &text.style, &text.overrides())
+}
+
+/// One line, laid out from x = 0 on its own baseline.
+struct Line {
+    path: BezPath,
+    coloured: Vec<(Paint, BezPath)>,
+    width: f64,
+    /// The largest size on it, which sets its height.
+    size: f64,
+}
+
+fn layout_with(
+    fonts: &Fonts,
+    content: &str,
+    style: &TextStyle,
+    overrides: &[Overrides],
+) -> TextLayout {
+    let mut shaper = Shaper::new(fonts, &style.family);
     // Vertical metrics come from the family's first face — or, lacking
     // one, from whatever font there is, or a common shape of font.
-    let first = faces.first();
-    let (ascent, descent) = first.map_or((0.8, -0.2), |face| {
-        let em = f64::from(face.units_per_em());
-        (
-            f64::from(face.ascender()) / em,
-            f64::from(face.descender()) / em,
-        )
-    });
-    let line_height = style.size * style.line_height;
-    let baseline = (line_height - (ascent - descent) * style.size) / 2.0 + ascent * style.size;
+    let (ascent, descent) = shaper.metrics();
 
-    let lines: Vec<(BezPath, f64)> = content
-        .split('\n')
-        .map(|line| shaper.line(line.trim_end_matches('\r')))
-        .collect();
-    let width = lines.iter().map(|&(_, w)| w).fold(0.0, f64::max);
+    let chars: Vec<char> = content.chars().collect();
+    let none = Overrides::default();
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for end in (0..=chars.len()).filter(|&i| i == chars.len() || chars[i] == '\n') {
+        let mut line = Line {
+            path: BezPath::new(),
+            coloured: Vec::new(),
+            width: 0.0,
+            size: 0.0,
+        };
+        let mut previous: Option<(usize, GlyphId, f64)> = None;
+        for (i, &c) in chars.iter().enumerate().take(end).skip(start) {
+            let o = overrides.get(i).unwrap_or(&none);
+            let size = o.size.unwrap_or(style.size);
+            let weight = o.weight.unwrap_or(style.weight);
+            line.size = line.size.max(size);
+            if c == '\r' {
+                continue;
+            }
+            let Some((index, glyph, exact)) = shaper.glyph(c, weight) else {
+                if !c.is_control() {
+                    shaper.missing.insert((weight, c));
+                }
+                previous = None;
+                continue;
+            };
+            if !exact {
+                shaper.missing.insert((weight, c));
+            }
+            let face = &shaper.faces[index];
+            let scale = size / f64::from(face.units_per_em());
+            if let Some((before, left, before_size)) = previous
+                && before == index
+                && before_size == size
+            {
+                line.width += shaper.kerning(index, left, glyph) * scale;
+            }
+            let face = &shaper.faces[index];
+            let target = match &o.fill {
+                Some(fill) => {
+                    let at = match line.coloured.iter().position(|(f, _)| f == fill) {
+                        Some(at) => at,
+                        None => {
+                            line.coloured.push((fill.clone(), BezPath::new()));
+                            line.coloured.len() - 1
+                        }
+                    };
+                    &mut line.coloured[at].1
+                }
+                None => &mut line.path,
+            };
+            let mut outline = Outline {
+                path: target,
+                transform: Affine::translate((line.width, 0.0))
+                    * Affine::scale_non_uniform(scale, -scale),
+            };
+            face.outline_glyph(glyph, &mut outline);
+            line.width += f64::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * scale;
+            previous = Some((index, glyph, size));
+        }
+        if line.size == 0.0 {
+            // An empty line is as tall as the text there would be.
+            line.size = overrides
+                .get(start.saturating_sub(1))
+                .and_then(|o| o.size)
+                .unwrap_or(style.size);
+        }
+        lines.push(line);
+        start = end + 1;
+    }
+
+    let width = lines.iter().map(|l| l.width).fold(0.0, f64::max);
     let mut path = BezPath::new();
-    for (i, (line, line_width)) in lines.iter().enumerate() {
+    let mut coloured: Vec<(Paint, BezPath)> = Vec::new();
+    let mut y = 0.0;
+    for line in lines {
+        let height = line.size * style.line_height;
+        let baseline = (height - (ascent - descent) * line.size) / 2.0 + ascent * line.size;
         let x = match style.align {
             TextAlign::Left => 0.0,
-            TextAlign::Center => (width - line_width) / 2.0,
-            TextAlign::Right => width - line_width,
+            TextAlign::Center => (width - line.width) / 2.0,
+            TextAlign::Right => width - line.width,
         };
-        let y = i as f64 * line_height + baseline;
-        path.extend(Affine::translate((x, y)) * line.clone());
+        let at = Affine::translate((x, y + baseline));
+        path.extend(at * line.path);
+        for (fill, glyphs) in line.coloured {
+            match coloured.iter_mut().find(|(f, _)| *f == fill) {
+                Some((_, all)) => all.extend(at * glyphs),
+                None => coloured.push((fill, at * glyphs)),
+            }
+        }
+        y += height;
     }
     TextLayout {
         path,
-        bounds: Rect::new(0.0, 0.0, width, lines.len() as f64 * line_height),
+        coloured,
+        bounds: Rect::new(0.0, 0.0, width, y),
         missing: shaper.missing,
     }
 }
 
 struct Shaper<'a> {
     /// The family's own faces, then every other face, as fallback.
-    faces: &'a [Face<'a>],
-    /// How many of `faces` are the family's own.
-    own: usize,
+    faces: Vec<Face<'a>>,
+    /// Whether each of `faces` is the family's own, and its weight.
+    own: Vec<bool>,
+    weights: Vec<u16>,
     /// Each face's GPOS kerning lookups, found the first time it kerns.
     kern_lookups: Vec<Option<Vec<u16>>>,
-    size: f64,
-    missing: BTreeSet<char>,
-    /// Where the previous character was found: text tends to stay in one
-    /// face, and a family sliced for the web has a hundred of them.
-    last_face: usize,
+    missing: BTreeSet<(u16, char)>,
+    /// Where the previous character of each weight was found: text tends
+    /// to stay in one face, and a family sliced for the web has a hundred.
+    last_face: Vec<(u16, usize)>,
 }
 
-impl Shaper<'_> {
-    /// One line from x = 0 on its baseline: its outlines and its advance.
-    fn line(&mut self, line: &str) -> (BezPath, f64) {
-        let mut path = BezPath::new();
-        let mut x = 0.0;
-        let mut previous: Option<(usize, GlyphId)> = None;
-        for c in line.chars() {
-            let Some((index, glyph)) = self.glyph(c) else {
-                if !c.is_control() {
-                    self.missing.insert(c);
-                }
-                previous = None;
-                continue;
-            };
-            let face = &self.faces[index];
-            let scale = self.size / f64::from(face.units_per_em());
-            if let Some((before, left)) = previous
-                && before == index
-            {
-                x += self.kerning(index, left, glyph) * scale;
-            }
-            let mut outline = Outline {
-                path: &mut path,
-                transform: Affine::translate((x, 0.0)) * Affine::scale_non_uniform(scale, -scale),
-            };
-            face.outline_glyph(glyph, &mut outline);
-            x += f64::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * scale;
-            previous = Some((index, glyph));
+impl<'a> Shaper<'a> {
+    fn new(fonts: &'a Fonts, family: &str) -> Self {
+        let mut faces = Vec::new();
+        let mut own = Vec::new();
+        let mut weights = Vec::new();
+        for (face, is_own, weight) in fonts.faces_for(family) {
+            faces.push(face);
+            own.push(is_own);
+            weights.push(weight);
         }
-        (path, x)
+        Self {
+            kern_lookups: vec![None; faces.len()],
+            faces,
+            own,
+            weights,
+            missing: BTreeSet::new(),
+            last_face: Vec::new(),
+        }
     }
 
-    /// The first face with a glyph for `c`: the family's own before any
-    /// other.
-    fn glyph(&mut self, c: char) -> Option<(usize, GlyphId)> {
+    /// Ascent and descent, as fractions of the size.
+    fn metrics(&self) -> (f64, f64) {
+        self.faces.first().map_or((0.8, -0.2), |face| {
+            let em = f64::from(face.units_per_em());
+            (
+                f64::from(face.ascender()) / em,
+                f64::from(face.descender()) / em,
+            )
+        })
+    }
+
+    /// The face to set `c` in at `weight`: the family's own in that weight,
+    /// then any family's in that weight, then the family's in another, then
+    /// any. With whether it is in the weight wanted, from the family's own
+    /// faces or a fallback's — if not, the caller reports it missing, so
+    /// the font with it can be fetched.
+    fn glyph(&mut self, c: char, weight: u16) -> Option<(usize, GlyphId, bool)> {
         let found = |face: &Face| face.glyph_index(c).filter(|g| g.0 != 0);
         // The family's faces are slices of one font, so the one that had
-        // the last character is as good as any — and likeliest. A fallback
-        // face gets no such shortcut: the family's own come first.
-        if self.last_face < self.own
-            && let Some(glyph) = found(&self.faces[self.last_face])
+        // the last character is as good as any — and likeliest.
+        if let Some(&(_, last)) = self.last_face.iter().find(|(w, _)| *w == weight)
+            && self.own[last]
+            && let Some(glyph) = found(&self.faces[last])
         {
-            return Some((self.last_face, glyph));
+            return Some((last, glyph, true));
         }
-        let (index, glyph) = self
-            .faces
-            .iter()
-            .enumerate()
-            .find_map(|(i, face)| found(face).map(|g| (i, g)))?;
-        self.last_face = index;
-        Some((index, glyph))
+        let tiers = [
+            |own: bool, exact: bool| own && exact,
+            |own: bool, exact: bool| !own && exact,
+            |own: bool, exact: bool| own && !exact,
+            |own: bool, exact: bool| !own && !exact,
+        ];
+        for (tier, wanted) in tiers.iter().enumerate() {
+            let hit = (0..self.faces.len())
+                .filter(|&i| wanted(self.own[i], self.weights[i] == weight))
+                .find_map(|i| found(&self.faces[i]).map(|g| (i, g)));
+            if let Some((index, glyph)) = hit {
+                if tier == 0 {
+                    self.last_face.retain(|(w, _)| *w != weight);
+                    self.last_face.push((weight, index));
+                }
+                return Some((index, glyph, tier < 2));
+            }
+        }
+        None
     }
 
     /// How far `right` moves against `left`, in font units: the GPOS `kern`
@@ -338,6 +608,13 @@ pub(crate) fn layout_key(fonts: &Fonts, text: &TextNode) -> u64 {
     text.style.size.to_bits().hash(&mut hasher);
     text.style.line_height.to_bits().hash(&mut hasher);
     text.style.align.hash(&mut hasher);
+    text.style.weight.hash(&mut hasher);
+    for span in &text.spans {
+        (span.start, span.end, span.weight).hash(&mut hasher);
+        span.size.map(f64::to_bits).hash(&mut hasher);
+        // A fill only changes which glyphs go where.
+        format!("{:?}", span.fill).hash(&mut hasher);
+    }
     // Never 0, which means "not laid out".
     hasher.finish() | 1
 }

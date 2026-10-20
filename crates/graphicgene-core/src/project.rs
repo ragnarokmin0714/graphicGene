@@ -36,7 +36,10 @@ use crate::error::{CoreError, Result};
 ///   layer blur — and clipping masks (v0.8). An older build refuses a 6
 ///   rather than draw a mask's shape and everything outside it, or drop
 ///   the effects on the next save.
-pub const FORMAT_VERSION: u32 = 6;
+/// - 7: text in more than one style — spans of another size, weight or
+///   colour — and a text's weight (v0.9). An older build refuses a 7
+///   rather than set it all in one style and drop the spans on saving.
+pub const FORMAT_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {

@@ -9,25 +9,35 @@
  * and hands it to the core, and to the browser for the text field used
  * while typing. Core does no IO; this is the IO.
  *
- * Only regular weight, for now: the core has no bold or italic yet.
+ * Regular and bold, each sliced the same way and fetched as text needs it;
+ * no italic yet.
  */
 import interRanges from "@fontsource/inter/unicode.json";
 import type { EditorHandle } from "@/editor";
 
 // Vite turns each into a URL and copies the file into the build. Nothing is
 // fetched until some text needs it.
-const interFiles = import.meta.glob("/node_modules/@fontsource/inter/files/inter-*-400-normal.woff", {
-  query: "?url",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
+const interFiles = import.meta.glob(
+  [
+    "/node_modules/@fontsource/inter/files/inter-*-400-normal.woff",
+    "/node_modules/@fontsource/inter/files/inter-*-700-normal.woff",
+  ],
+  { query: "?url", import: "default", eager: true },
+) as Record<string, string>;
 const notoFiles = import.meta.glob(
-  "/node_modules/@fontsource/noto-sans-tc/files/noto-sans-tc-*-400-normal.woff",
+  [
+    "/node_modules/@fontsource/noto-sans-tc/files/noto-sans-tc-*-400-normal.woff",
+    "/node_modules/@fontsource/noto-sans-tc/files/noto-sans-tc-*-700-normal.woff",
+  ],
   { query: "?url", import: "default", eager: true },
 ) as Record<string, string>;
 
+/** The weights the families are offered in: regular and bold. */
+export const WEIGHTS = [400, 700] as const;
+
 type Slice = {
   family: string;
+  weight: number;
   /** Its name in the package: "latin", or "[119]" for a numbered one. */
   key: string;
   url: string;
@@ -45,16 +55,18 @@ export const FALLBACK = "Noto Sans TC";
 
 function family(name: string, prefix: string, unicode: Record<string, string>, files: Record<string, string>): Family {
   const slices: Slice[] = [];
-  for (const [key, unicodeRange] of Object.entries(unicode)) {
-    // "[12]" is a numbered slice, "latin" a named one.
-    const file = `${prefix}-${key.replace(/[[\]]/g, "")}-400-normal.woff`;
-    const url = Object.entries(files).find(([path]) => path.endsWith(`/${file}`))?.[1];
-    if (!url) continue;
-    const ranges = unicodeRange.split(",").map((part): [number, number] => {
-      const [from, to = from] = part.trim().replace(/^U\+/i, "").split("-");
-      return [parseInt(from, 16), parseInt(to, 16)];
-    });
-    slices.push({ family: name, key, url, unicodeRange, ranges });
+  for (const weight of WEIGHTS) {
+    for (const [key, unicodeRange] of Object.entries(unicode)) {
+      // "[12]" is a numbered slice, "latin" a named one.
+      const file = `${prefix}-${key.replace(/[[\]]/g, "")}-${weight}-normal.woff`;
+      const url = Object.entries(files).find(([path]) => path.endsWith(`/${file}`))?.[1];
+      if (!url) continue;
+      const ranges = unicodeRange.split(",").map((part): [number, number] => {
+        const [from, to = from] = part.trim().replace(/^U\+/i, "").split("-");
+        return [parseInt(from, 16), parseInt(to, 16)];
+      });
+      slices.push({ family: name, weight, key, url, unicodeRange, ranges });
+    }
   }
   return { name, slices };
 }
@@ -84,8 +96,10 @@ function loadingFor(editor: EditorHandle): Map<string, Promise<boolean>> {
   return loading;
 }
 
-function covering(family: Family | undefined, code: number): Slice | undefined {
-  return family?.slices.find((slice) => slice.ranges.some(([from, to]) => from <= code && code <= to));
+function covering(family: Family | undefined, code: number, weight: number): Slice | undefined {
+  return family?.slices.find(
+    (slice) => slice.weight === weight && slice.ranges.some(([from, to]) => from <= code && code <= to),
+  );
 }
 
 /**
@@ -105,7 +119,8 @@ function load(editor: EditorHandle, slice: Slice): Promise<boolean> {
       .then((sfnt) => {
         editor.addFont(sfnt);
         if (typeof FontFace !== "undefined" && "fonts" in document) {
-          document.fonts.add(new FontFace(slice.family, sfnt, { unicodeRange: slice.unicodeRange }));
+          const weight = String(slice.weight);
+          document.fonts.add(new FontFace(slice.family, sfnt, { unicodeRange: slice.unicodeRange, weight }));
         }
         return true;
       })
@@ -128,7 +143,9 @@ function load(editor: EditorHandle, slice: Slice): Promise<boolean> {
 export async function loadBaseFonts(editor: EditorHandle): Promise<void> {
   const all = await families();
   for (const name of FAMILY_NAMES) {
-    const latin = all.find((f) => f.name === name)?.slices.find((slice) => slice.key === "latin");
+    const latin = all
+      .find((f) => f.name === name)
+      ?.slices.find((slice) => slice.key === "latin" && slice.weight === 400);
     if (latin) await load(editor, latin);
   }
 }
@@ -139,17 +156,17 @@ export async function loadBaseFonts(editor: EditorHandle): Promise<void> {
  * any font arrived, so the caller can have the text laid out again.
  */
 export async function loadMissingFonts(editor: EditorHandle): Promise<boolean> {
-  const missing = Object.entries(editor.missingGlyphs());
+  const missing = editor.missingGlyphs();
   if (missing.length === 0) return false;
   const all = await families();
   const loading = loadingFor(editor);
   const wanted = new Set<Slice>();
-  for (const [name, chars] of missing) {
+  for (const { family: name, weight, chars } of missing) {
     const own = all.find((f) => f.name === name);
     const fallback = all.find((f) => f.name === FALLBACK);
     for (const char of chars) {
       const code = char.codePointAt(0)!;
-      const slice = covering(own, code) ?? covering(fallback, code);
+      const slice = covering(own, code, weight) ?? covering(fallback, code, weight);
       if (slice && !loading.has(slice.url)) wanted.add(slice);
     }
   }

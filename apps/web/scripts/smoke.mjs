@@ -466,7 +466,11 @@ assert.equal(inspected.setProperty('{"x": 0}'), false, "nothing to apply it to")
 
   typed.previewText("Hi 中");
   typed.render();
-  assert.deepEqual(JSON.parse(typed.missingGlyphs()), { "Noto Sans TC": "中" }, "the Latin slice has no 中");
+  assert.deepEqual(
+    JSON.parse(typed.missingGlyphs()),
+    [{ family: "Noto Sans TC", weight: 400, chars: "中" }],
+    "the Latin slice has no 中",
+  );
   const version = typed.glyphsVersion;
   typed.addFont(await slice(sliceFor("中")));
   const ink = () => {
@@ -477,7 +481,7 @@ assert.equal(inspected.setProperty('{"x": 0}'), false, "nothing to apply it to")
   };
   const withHan = ink();
   assert.ok(typed.glyphsVersion > version, "laid out again with the new slice");
-  assert.deepEqual(JSON.parse(typed.missingGlyphs()), {}, "nothing missing now");
+  assert.deepEqual(JSON.parse(typed.missingGlyphs()), [], "nothing missing now");
   assert.ok(withHan > 40, `the glyphs are drawn (${withHan} red pixels)`);
 
   assert.equal(typed.commitText(), true);

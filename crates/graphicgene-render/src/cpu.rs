@@ -23,7 +23,7 @@
 use graphicgene_core::color::LinearRgba;
 use std::ops::Range;
 
-use graphicgene_core::geom::{Affine, Bounds, PathEl, Point, Vec2, union};
+use graphicgene_core::geom::{Affine, BezPath, Bounds, PathEl, Point, Vec2, union};
 use graphicgene_core::node::{BlendMode, FillRule as NodeFillRule, LineCap, LineJoin};
 use graphicgene_core::paint::{Gradient, GradientKind, Paint as Fill};
 use tiny_skia::{
@@ -713,6 +713,11 @@ fn draw(
     outline: bool,
     canvas: &mut PixmapMut,
 ) {
+    if let Some(layout) = &item.coloured {
+        for (fill, glyphs) in &layout.coloured {
+            draw_glyphs(builder, glyphs, fill, item, view, outline, canvas);
+        }
+    }
     let mut path = std::mem::take(builder);
     append_path(&mut path, &item.path);
     let Some(path) = path.finish() else {
@@ -816,6 +821,47 @@ fn draw(
         canvas.stroke_path(&path, &paint, &sk_stroke, transform, None);
     }
 
+    *builder = path.clear();
+}
+
+/// Glyphs a text's span colours, in their own fill but the text's place,
+/// opacity and blend mode.
+fn draw_glyphs(
+    builder: &mut PathBuilder,
+    glyphs: &BezPath,
+    fill: &Fill,
+    item: &RenderItem,
+    view: Affine,
+    outline: bool,
+    canvas: &mut PixmapMut,
+) {
+    let mut path = std::mem::take(builder);
+    append_path(&mut path, glyphs);
+    let Some(path) = path.finish() else {
+        return;
+    };
+    let transform = to_sk_transform(view * item.transform);
+    let mut paint = Paint {
+        anti_alias: true,
+        blend_mode: sk_blend(item.blend_mode),
+        ..Default::default()
+    };
+    if outline {
+        paint.set_color(to_sk_color(OUTLINE_COLOR, 1.0));
+        let hairline = SkStroke {
+            width: 0.0,
+            ..Default::default()
+        };
+        canvas.stroke_path(&path, &paint, &hairline, transform, None);
+    } else {
+        match fill {
+            Fill::Solid(color) => paint.set_color(to_sk_color(*color, item.opacity)),
+            Fill::Gradient(gradient) => {
+                paint.shader = gradient_shader(gradient, item.paint_box, item.opacity);
+            }
+        }
+        canvas.fill_path(&path, &paint, FillRule::Winding, transform, None);
+    }
     *builder = path.clear();
 }
 

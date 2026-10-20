@@ -759,16 +759,27 @@ impl Editor {
         self.session.glyphs_version() as f64
     }
 
-    /// Characters no font at hand has, as JSON: family → the characters.
+    /// Characters no font at hand has in the weight they are wanted in, as
+    /// a JSON list of `{family, weight, chars}`.
     #[wasm_bindgen(js_name = missingGlyphs)]
     pub fn missing_glyphs(&mut self) -> Result<String, JsError> {
         self.session.layout().map_err(to_js)?;
         let missing = self.session.missing_glyphs().map_err(to_js)?;
-        let map: serde_json::Map<String, Value> = missing
+        let list: Vec<Value> = missing
             .into_iter()
-            .map(|(family, chars)| (family, Value::String(chars.into_iter().collect())))
+            .map(|((family, weight), chars)| {
+                json!({"family": family, "weight": weight, "chars": chars.into_iter().collect::<String>()})
+            })
             .collect();
-        to_json(&Value::Object(map))
+        to_json(&Value::Array(list))
+    }
+
+    /// The characters selected in the text field, by character, not UTF-16
+    /// unit: what the panel's size, weight and colour apply to.
+    #[wasm_bindgen(js_name = setTextSelection)]
+    pub fn set_text_selection(&mut self, start: u32, end: u32) {
+        self.session
+            .set_text_selection(start as usize, end as usize);
     }
 
     /// What the text field holds now; drawn, not recorded.
@@ -1579,6 +1590,7 @@ fn properties_json(p: &Properties) -> Value {
         out["text"] = json!({
             "family": shared(text.family.clone(), |f| json!(f)),
             "size": shared(text.size, |s| json!(s)),
+            "weight": shared(text.weight, |w| json!(w)),
             "lineHeight": shared(text.line_height, |h| json!(h)),
             "align": shared(text.align, |a| json!(align_name(a))),
         });
@@ -1690,6 +1702,7 @@ fn parse_property(change: &str) -> Result<Property, JsError> {
                 .to_owned(),
         ),
         "fontSize" => Property::FontSize(number()?),
+        "fontWeight" => Property::FontWeight(number()? as u16),
         "lineHeight" => Property::LineHeight(number()?),
         "textAlign" => Property::TextAlign(match value.as_str() {
             Some("left") => TextAlign::Left,

@@ -1291,6 +1291,45 @@ try {
   await key("'", { code: "Quote", ctrlKey: true });
   check(!surface().querySelector('[data-testid="grid"]'), "and hides again");
 
+  section("Mixed styles in one text");
+  await key("Escape");
+  await key("Escape");
+  await key("t");
+  const mixedBefore = layerCount();
+  // Clear of the text above, which a click would edit instead.
+  await click(120, 560);
+  await type("plain bold big");
+  await wait(50);
+  const pick = (start, end) =>
+    act(async () => {
+      typing().setSelectionRange(start, end);
+      typing().dispatchEvent(new window.Event("select", { bubbles: true }));
+    });
+  await pick(6, 10);
+  const fontsBeforeBold = app.fonts.length;
+  await key("b", { ctrlKey: true });
+  check(pressed("Bold") === "true", "Ctrl+B makes the selected characters bold");
+  await wait(300);
+  check(app.fonts.length > fontsBeforeBold, `and the bold face is fetched for them (${app.fonts.length} fonts)`);
+  await pick(0, 5);
+  check(pressed("Bold") !== "true", "the rest stays regular");
+  const ownSize = value("Font size");
+  await pick(11, 14);
+  await typeInto("Font size", "40");
+  check(value("Font size") === "40", "a size for the selected characters alone");
+  await pick(0, 5);
+  check(value("Font size") === ownSize, `while the rest keeps its own (${value("Font size")})`);
+  await checkScreen("with bold and bigger characters in one text");
+  await act(async () => typing().focus());
+  await key("Escape");
+  const sizeField = field("Font size");
+  check(
+    layerCount() === mixedBefore + 1 && sizeField.value === "" && /mixed/i.test(sizeField.placeholder),
+    `one text, of mixed sizes (${sizeField.value || sizeField.placeholder})`,
+  );
+  await key("z", { ctrlKey: true });
+  check(layerCount() === mixedBefore, "one undo takes it all away");
+
   section("Masks and effects");
   await key("Escape");
   const beforeMasks = layerCount();
@@ -1384,7 +1423,7 @@ try {
 
   const project = await downloadProject();
   check(
-    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 6,
+    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 7,
     "the project downloads as versioned JSON",
   );
 
@@ -1537,7 +1576,7 @@ try {
     "saving suggests the project file's name",
   );
   check(
-    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 6,
+    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 7,
     "and sends the project as raw bytes",
   );
   check(status().includes("Saved graphicgene-project.json"), `the status bar says where it went (${status()})`);

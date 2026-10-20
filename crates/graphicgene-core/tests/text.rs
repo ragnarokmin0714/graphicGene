@@ -157,7 +157,10 @@ fn characters_fall_back_to_other_families_and_the_rest_are_missing() {
         laid.bounds
     );
     assert_eq!(glyph_boxes(&laid.path).len(), 2);
-    assert_eq!(laid.missing.iter().collect::<String>(), "字");
+    assert_eq!(
+        laid.missing.iter().map(|&(_, c)| c).collect::<String>(),
+        "字"
+    );
 }
 
 fn session_with_fonts() -> Session {
@@ -186,7 +189,11 @@ fn text_is_laid_out_again_when_fonts_arrive() {
     session.preview_text("AB").unwrap();
     session.prepare_render().unwrap();
     let missing = session.missing_glyphs().unwrap();
-    assert_eq!(missing[""].iter().collect::<String>(), "AB", "no fonts yet");
+    assert_eq!(
+        missing[&(String::new(), 400)].iter().collect::<String>(),
+        "AB",
+        "no fonts yet"
+    );
 
     let version = session.glyphs_version();
     session.add_font(latin().build()).unwrap();
@@ -409,7 +416,7 @@ fn text_is_saved_copied_and_exported_as_outlines() {
     assert_eq!(text_of(&reopened, id).0, "Hello <&>");
     reopened.prepare_render().unwrap();
     assert!(
-        reopened.missing_glyphs().unwrap()["Latin"].contains(&'<'),
+        reopened.missing_glyphs().unwrap()[&("Latin".to_owned(), 400)].contains(&'<'),
         "laid out afresh"
     );
 
