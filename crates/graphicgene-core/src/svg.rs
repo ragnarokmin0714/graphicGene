@@ -16,7 +16,7 @@ use crate::color::LinearRgba;
 use crate::doc::Document;
 use crate::error::Result;
 use crate::geom::Affine;
-use crate::node::{BlendMode, LineCap, LineJoin, NodeId, NodeKind};
+use crate::node::{BlendMode, FillRule, LineCap, LineJoin, NodeId, NodeKind};
 use crate::paint::{GradientKind, Paint};
 use crate::shape::Primitive;
 
@@ -103,6 +103,9 @@ fn write_node(
                 return Ok(());
             }
             let mut paint = fill_attrs(vector.fill.as_ref(), &indent, out, gradients);
+            if vector.fill.is_some() && vector.fill_rule == FillRule::EvenOdd {
+                paint.push_str(r#" fill-rule="evenodd""#);
+            }
             if let Some(stroke) = vector.stroke {
                 let (hex, alpha) = srgb(stroke.color);
                 let _ = write!(

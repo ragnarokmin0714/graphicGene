@@ -125,7 +125,7 @@ fn vector_hit(vector: &VectorNode, world: Affine, point: Point, tolerance: f64) 
     if !(near.x0 <= local.x && local.x <= near.x1 && near.y0 <= local.y && local.y <= near.y1) {
         return false;
     }
-    if vector.fill.is_some() && vector.path.winding(local) != 0 {
+    if vector.fill.is_some() && vector.fill_rule.fills(vector.path.winding(local)) {
         return true;
     }
     vector

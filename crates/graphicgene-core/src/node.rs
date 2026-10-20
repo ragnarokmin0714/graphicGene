@@ -128,10 +128,35 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
+/// Which parts of a path that crosses itself, or has paths inside paths,
+/// are filled: SVG's `fill-rule`. With `EvenOdd` a path inside another
+/// cuts a hole whichever way it runs; with `NonZero` only one that runs
+/// the other way does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FillRule {
+    #[default]
+    NonZero,
+    EvenOdd,
+}
+
+impl FillRule {
+    /// Whether a point the path winds around `winding` times is filled.
+    pub fn fills(self, winding: i32) -> bool {
+        match self {
+            FillRule::NonZero => winding != 0,
+            FillRule::EvenOdd => winding % 2 != 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VectorNode {
     pub path: BezPath,
     pub fill: Option<Paint>,
+    /// Written only when it is `EvenOdd`: shapes drawn here are never.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub fill_rule: FillRule,
     pub stroke: Option<Stroke>,
     /// What the path was made from, while it still is that: a rectangle
     /// with its corner radii, a polygon, a star. `None` for a plain path.
@@ -183,6 +208,7 @@ impl Node {
             kind: NodeKind::Vector(VectorNode {
                 path,
                 fill: fill.map(Paint::Solid),
+                fill_rule: FillRule::NonZero,
                 stroke: None,
                 primitive: None,
             }),

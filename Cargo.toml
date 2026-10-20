@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/graphicgene-core",
+    "crates/graphicgene-import",
     "crates/graphicgene-render",
     "crates/graphicgene-wasm",
 ]

@@ -22,7 +22,7 @@
 
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::geom::{Affine, Bounds, PathEl, Point};
-use graphicgene_core::node::{LineCap, LineJoin};
+use graphicgene_core::node::{FillRule as NodeFillRule, LineCap, LineJoin};
 use graphicgene_core::paint::{Gradient, GradientKind, Paint as Fill};
 use tiny_skia::{
     Color, FillRule, GradientStop, LineCap as SkLineCap, LineJoin as SkLineJoin, LinearGradient,
@@ -329,7 +329,11 @@ fn draw(
                 paint.shader = gradient_shader(gradient, item.paint_box, item.opacity);
             }
         }
-        canvas.fill_path(&path, &paint, FillRule::Winding, transform, None);
+        let rule = match item.fill_rule {
+            NodeFillRule::NonZero => FillRule::Winding,
+            NodeFillRule::EvenOdd => FillRule::EvenOdd,
+        };
+        canvas.fill_path(&path, &paint, rule, transform, None);
     }
 
     if let Some(stroke) = item.stroke {

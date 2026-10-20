@@ -1,0 +1,23 @@
+[package]
+name = "graphicgene-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Reads SVG from other programs into graphicgene layers"
+
+# Built into a wasm module of its own, fetched only when an SVG is opened or
+# pasted: usvg would grow the main module by about a third (see lib.rs).
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+graphicgene-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# No default features: no text (a font database and a shaper), no system
+# fonts, no file IO, no gzip.
+usvg = { version = "0.48", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

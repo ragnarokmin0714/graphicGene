@@ -18,7 +18,7 @@ use graphicgene_core::error::Result;
 use graphicgene_core::geom::{
     Affine, BezPath, Bounds, Rect, Shape, empty_bounds, is_empty_bounds, union,
 };
-use graphicgene_core::node::{BlendMode, Node, NodeId, NodeKind, Stroke};
+use graphicgene_core::node::{BlendMode, FillRule, Node, NodeId, NodeKind, Stroke};
 use graphicgene_core::paint::Paint;
 
 /// Antialiasing touches up to a pixel beyond a shape's edge — a *device*
@@ -42,6 +42,7 @@ pub struct RenderItem {
     pub transform: Affine,
     pub path: BezPath,
     pub fill: Option<Paint>,
+    pub fill_rule: FillRule,
     pub stroke: Option<Stroke>,
     /// The path's own bounding box, before `transform`: the box a gradient
     /// fill's unit square stretches over.
@@ -230,9 +231,14 @@ fn ancestry(doc: &Document, id: NodeId) -> Result<(Affine, f32, bool)> {
 /// What `node` draws itself, if anything: a vector's path, or text's glyph
 /// outlines once the layout pass has set them.
 fn item(id: NodeId, node: &Node, transform: Affine, opacity: f32) -> Option<RenderItem> {
-    let (path, fill, stroke) = match &node.kind {
-        NodeKind::Vector(vector) => (&vector.path, &vector.fill, vector.stroke),
-        NodeKind::Text(text) => (&text.layout.as_ref()?.path, &text.fill, None),
+    let (path, fill, fill_rule, stroke) = match &node.kind {
+        NodeKind::Vector(vector) => (&vector.path, &vector.fill, vector.fill_rule, vector.stroke),
+        NodeKind::Text(text) => (
+            &text.layout.as_ref()?.path,
+            &text.fill,
+            FillRule::NonZero,
+            None,
+        ),
         NodeKind::Group(_) => return None,
     };
     let reach = stroke.map_or(0.0, |s: Stroke| s.width * STROKE_REACH);
@@ -244,6 +250,7 @@ fn item(id: NodeId, node: &Node, transform: Affine, opacity: f32) -> Option<Rend
         path: path.clone(),
         // A clone allocates only for a gradient, for its stops.
         fill: fill.clone(),
+        fill_rule,
         stroke,
         paint_box,
         opacity,

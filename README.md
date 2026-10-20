@@ -62,7 +62,8 @@ them.
 | `Ctrl/⌘ +` `−` `0`, `Shift 1` | Zoom in, out, to 100%, to fit the artboard — in Illustrator's shortcuts `Ctrl/⌘ 1` is 100% and `Ctrl/⌘ 0` fits |
 | Zoom menu → Outlines | Every shape as a thin line, unfilled — `Ctrl/⌘ Y` in Illustrator's shortcuts |
 | `Ctrl/⌘ Z`, `Ctrl/⌘ Shift Z` or `Y` | Undo, redo (`Y` is outlines in Illustrator's shortcuts) |
-| `Ctrl/⌘ O`, `Ctrl/⌘ Shift E` | Open a project file, export SVG |
+| `Ctrl/⌘ O`, `Ctrl/⌘ Shift E` | Open a project file or an SVG, export SVG |
+| SVG from other programs | Open it as a document, paste its markup, or drop the file on the window to add it to this one. Shapes, groups, fills, strokes and gradients come in; text, images, clipping paths, masks, filters and patterns are left out for now, and the status bar says which |
 | Export menu | SVG, or PNG at 1×, 2× or 3×, with or without the white page |
 
 ## How it is built
@@ -80,6 +81,7 @@ document (arena + change log) → layout pass → RenderScene → Renderer → p
 | `graphicgene-core` | The document, commands and undo, and the editing session — selection, drags, the pen, path editing, and the rules tying them together. Performs no IO and touches no platform API. |
 | `graphicgene-render` | The render scene, updated in place from the document's change log; the `Renderer` trait; a CPU backend on `tiny-skia`. |
 | `graphicgene-wasm` | A thin shell over the session: ids as strings, results as JSON, pixels read in place from wasm memory. |
+| `graphicgene-import` | SVG from other programs, read by `usvg` into a project file or clipboard text. A wasm module of its own, fetched only when an SVG is opened or pasted. |
 
 The UI (`apps/web`) is React, Tailwind and shadcn, and holds **no** document
 state: the document lives in Rust, and React renders a view of it and sends

@@ -25,8 +25,12 @@ use crate::error::{CoreError, Result};
 /// - 4: shapes keep their recipe beside their path — a rectangle's corner
 ///   radii, a polygon's sides, a star's points (v0.6). The path is still
 ///   written, so it draws the same; an older build refuses a 4 rather than
-///   edit the path and leave a recipe that no longer describes it.
-pub const FORMAT_VERSION: u32 = 4;
+///   edit the path and leave a recipe that no longer describes it. Ruler
+///   guides came in the same version, written only when there are any.
+/// - 5: a shape's fill rule, written only when it is even-odd (v0.7), for
+///   SVG from other programs. An older build refuses a 5 rather than fill
+///   the holes of an even-odd shape and drop the rule on the next save.
+pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {

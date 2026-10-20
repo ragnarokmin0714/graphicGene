@@ -13,6 +13,7 @@ import { type ArrangeActions, type PropertyActions, PropertiesPanel } from "@/Pr
 import { MOD, type Shortcut, useShortcuts } from "@/shortcuts";
 import { Stage } from "@/Stage";
 import { StatusBar, type ViewActions } from "@/StatusBar";
+import { importSvg, looksLikeSvg, skippedNote } from "@/svgImport";
 import { ToolDock } from "@/ToolDock";
 import { useEditor } from "@/useEditor";
 import { useKeymap } from "@/useKeymap";
@@ -158,6 +159,13 @@ export function App() {
       if (text && run((editor) => editor.paste(text))) {
         lastClip.current = text;
         event.preventDefault();
+        return;
+      }
+      // Other programs copy artwork as SVG markup, as text or typed as SVG.
+      const svg = event.clipboardData?.getData("image/svg+xml") || text;
+      if (svg && looksLikeSvg(svg)) {
+        event.preventDefault();
+        void pasteSvg(svg);
       }
     };
     document.addEventListener("copy", onCopy);
@@ -287,15 +295,75 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", onHide);
   });
 
-  const loadOpened = ({ name, text }: OpenedFile) => {
+  const loadOpened = async ({ name, text }: OpenedFile) => {
+    let project = text;
+    let note: string | null = null;
+    if (/\.svg$/i.test(name) || looksLikeSvg(text)) {
+      try {
+        const svg = await importSvg(text);
+        project = svg.project;
+        note = skippedNote(svg.skipped);
+      } catch {
+        setNotice(`Could not read ${name} as SVG`);
+        return;
+      }
+    }
     const opened = run((editor) => {
-      editor.loadJson(text);
+      editor.loadJson(project);
       return true;
     });
-    if (opened) setNotice(`Opened ${name}`);
+    if (opened) setNotice(note ? `Opened ${name}. ${note}` : `Opened ${name}`);
   };
 
   const openFile = async (file: File) => loadOpened({ name: file.name, text: await file.text() });
+
+  /**
+   * SVG markup into the document, on top, as one undo step: pasted, or
+   * from a file dropped on the window (`file` names it).
+   */
+  async function pasteSvg(text: string, file?: string) {
+    const what = file ?? "the SVG";
+    try {
+      const svg = await importSvg(text);
+      const clip = svg.clipboard;
+      if (!clip || !run((editor) => editor.paste(clip))) {
+        setNotice(`Nothing in ${what} could be read`);
+        return;
+      }
+      lastClip.current = clip;
+      const done = file ? `Added ${file}` : "Pasted the SVG";
+      const note = skippedNote(svg.skipped);
+      setNotice(note ? `${done}. ${note}` : done);
+    } catch {
+      setNotice(`Could not read ${what}`);
+    }
+  }
+
+  // Files dropped on the window: an SVG goes into the document, a project
+  // file opens. Anything else is left to the browser to refuse.
+  useEffect(() => {
+    const onDragOver = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    };
+    const onDrop = (event: DragEvent) => {
+      const file = event.dataTransfer?.files[0];
+      if (!file) return;
+      event.preventDefault();
+      if (/\.svg$/i.test(file.name) || file.type === "image/svg+xml") {
+        void file.text().then((text) => pasteSvg(text, file.name));
+      } else if (/\.json$/i.test(file.name)) {
+        void openFile(file);
+      } else {
+        setNotice(`${file.name} is not an SVG or a project file`);
+      }
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("drop", onDrop);
+    };
+  });
 
   /** The desktop's open dialog, or the page's file input in a browser. */
   const open = () => {
@@ -467,7 +535,7 @@ export function App() {
         <input
           ref={fileInput}
           type="file"
-          accept=".json,application/json"
+          accept=".json,application/json,.svg,image/svg+xml"
           hidden
           onChange={(event) => {
             const file = event.target.files?.[0];

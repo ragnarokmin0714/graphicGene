@@ -45,7 +45,7 @@ export function Header({ desktop, onOpen, onDownload, onExportSvg, onExportPng, 
 
       <div className="ml-auto flex items-center gap-0.5">
         <IconButton
-          label="Open project file"
+          label="Open project or SVG"
           icon={<FolderOpen />}
           onClick={onOpen}
           shortcut={[MOD, "O"]}

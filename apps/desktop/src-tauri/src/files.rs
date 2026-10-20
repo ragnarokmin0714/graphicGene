@@ -52,7 +52,8 @@ pub struct OpenedFile {
     text: String,
 }
 
-/// Ask for a project file and read it; none if the user cancels.
+/// Ask for a project file, or an SVG to open as one, and read it; none if
+/// the user cancels. The page tells the two apart.
 ///
 /// The dialog blocks its thread until answered, which is why this and
 /// `save_file` are async: Tauri runs async commands off the main thread.
@@ -61,7 +62,7 @@ pub async fn open_project(app: AppHandle) -> Result<Option<OpenedFile>> {
     let picked = app
         .dialog()
         .file()
-        .add_filter("graphicgene project", &["json"])
+        .add_filter("graphicgene project or SVG", &["json", "svg"])
         .blocking_pick_file();
     let Some(picked) = picked else {
         return Ok(None);

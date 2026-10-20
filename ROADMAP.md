@@ -117,7 +117,7 @@ None is started.
 
 | Item | What it needs |
 |---|---|
-| Open and paste SVG | Read SVG into layers — paths, shapes, groups, fills, strokes, gradients, text as outlines — so artwork from other programs can be edited. `usvg` does the parsing and normalising; measure its gzipped wasm before taking it, as was done for text shaping. |
+| ~~Open and paste SVG~~ | **Done 2026-10-20.** `graphicgene-import`: `usvg` (no default features: no text, fonts, file IO or gzip) reads the SVG; groups with a name or an opacity stay groups, any other is folded into its children's transforms; gradients move into the shape's unit box; a fill on a path with no area is dropped. In the main module `usvg` measured +333 KB raw / ~+130 KB gzipped, so the importer is a wasm module of its own (508 / 224 KB), fetched on first use, answering in a project file (Open, `Ctrl O`) or clipboard text (paste, or a file dropped on the window) — the core gained only a fill rule (format 5). An `href` naming a file is never followed. Left out and counted in the status bar: text (needs `usvg`'s text feature: a font database and a shaper), images, clipping paths, masks, filters, patterns; a radial gradient's focal point; a stroke's gradient (its first colour stands in). |
 | Place images | PNG and JPEG as image layers: moved, scaled, clipped like any layer, kept in the project file, drawn and exported. A placed picture, not pixel painting — that stays with raster layers under Later. |
 | PDF export | Vector PDF of the artboard, for print. |
 | Export the selection | SVG and PNG of the selected layers alone, cropped to them. |

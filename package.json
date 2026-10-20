@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.33.2",
   "scripts": {
-    "build:wasm": "wasm-pack build crates/graphicgene-wasm --release --target web --out-dir ../../apps/web/src/wasm",
+    "build:wasm": "wasm-pack build crates/graphicgene-wasm --release --target web --out-dir ../../apps/web/src/wasm && wasm-pack build crates/graphicgene-import --release --target web --out-dir ../../apps/web/src/wasm-import",
     "dev": "pnpm build:wasm && pnpm --filter @graphicgene/web dev",
     "build": "pnpm build:wasm && pnpm --filter @graphicgene/web build",
     "desktop": "pnpm --filter @graphicgene/desktop dev",

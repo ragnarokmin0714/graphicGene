@@ -1287,7 +1287,7 @@ try {
 
   const project = await downloadProject();
   check(
-    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 4,
+    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 5,
     "the project downloads as versioned JSON",
   );
 
@@ -1320,6 +1320,40 @@ try {
   check(status().includes("320 × 200 px"), "and leaves the document alone");
   await press(document.querySelector('[role="alert"] button'));
   check(!document.querySelector('[role="alert"]'), "the error can be dismissed");
+
+  section("SVG from other programs");
+  // The importer is a wasm module of its own, fetched on first use.
+  const until = async (ok) => {
+    for (let i = 0; i < 100 && !ok(); i++) await wait(20);
+  };
+  const logo = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80">
+    <rect id="back" width="120" height="80" fill="#2040ff"/>
+    <path id="ring" fill-rule="evenodd" fill="#fff" d="M20 20h40v40h-40z M30 30h20v20h-20z"/>
+    <g id="marks"><circle cx="90" cy="40" r="10" fill="#ff0"/><text x="80" y="70">Hi</text></g>
+  </svg>`;
+  await open(new File([logo], "logo.svg", { type: "image/svg+xml" }));
+  await until(() => status().includes("Opened logo.svg"));
+  check(status().includes("Opened logo.svg"), `opening an SVG reads it (${status()})`);
+  check(status().includes("120 × 80 px"), "on an artboard of its size");
+  check(layerCount() === 4, `as layers, its named group kept (${layerCount()} rows)`);
+  check(status().includes("Left out: 1 text"), "and says what it left out");
+  await checkScreen("after opening an SVG");
+  const beforeSvgPaste = layerCount();
+  await fire(document.body, clipboardEvent("paste", `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="5"/><rect x="5" width="5" height="5"/></svg>`).event);
+  await until(() => layerCount() === beforeSvgPaste + 2);
+  check(layerCount() === beforeSvgPaste + 2, "pasting SVG markup adds its layers");
+  check(status().includes("Pasted the SVG"), "and says so");
+  await key("z", { ctrlKey: true });
+  check(layerCount() === beforeSvgPaste, "one undo step");
+  const drop = new window.Event("drop", { bubbles: true, cancelable: true });
+  drop.dataTransfer = { types: ["Files"], files: [new File([logo], "badge.svg", { type: "image/svg+xml" })] };
+  await fire(window, drop);
+  await until(() => status().includes("Added badge.svg"));
+  check(status().includes("Added badge.svg") && layerCount() === beforeSvgPaste + 4, "an SVG dropped on the window is added too");
+  await open(new File(["<svg nope"], "bad.svg", { type: "image/svg+xml" }));
+  await until(() => status().includes("bad.svg"));
+  check(status().includes("Could not read bad.svg as SVG"), `an SVG that cannot be read says so (${status()})`);
+  check(status().includes("120 × 80 px"), "and leaves the document alone");
   await act(async () => root.unmount());
 
   section("Desktop app");
@@ -1369,7 +1403,7 @@ try {
     "saving suggests the project file's name",
   );
   check(
-    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 4,
+    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 5,
     "and sends the project as raw bytes",
   );
   check(status().includes("Saved graphicgene-project.json"), `the status bar says where it went (${status()})`);
@@ -1401,14 +1435,14 @@ try {
   check(/Saved \d/.test(status()), `and reports it (${status()})`);
 
   disk.open = { name: "small.json", text: JSON.stringify(small) };
-  await press(button("Open project file"));
+  await press(button("Open project or SVG"));
   await wait(50);
   check(called("open_project").length === 1, "opening asks the desktop's dialog");
   check(status().includes("Opened small.json") && status().includes("320 × 200 px"), "and loads what it picked");
 
   disk.open = null;
   const beforeOpenCancel = status();
-  await press(button("Open project file"));
+  await press(button("Open project or SVG"));
   await wait(50);
   check(status() === beforeOpenCancel && !document.querySelector('[role="alert"]'), "cancelling it changes nothing");
   await checkScreen("in the desktop app");

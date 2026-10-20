@@ -421,7 +421,9 @@ older build refuses a 4 rather than edit the path and leave a recipe that no
 longer describes it. A plain path that is an axis-aligned rectangle is read
 as one (`Primitive::infer`), so older rectangles take corner radii too.
 Version 4 also carries ruler guides (`Document::guides`, `guides.rs`),
-written only when there are any.
+written only when there are any. Version 5 (v0.7) adds a shape's fill rule,
+written only when it is even-odd — SVG from other programs needs it for
+holes — and an older build refuses a 5 rather than fill them.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,
@@ -438,8 +440,13 @@ written only when there are any.
 
 ## Repo layout
 
-Three crates. New crates appear when compile time or dependency isolation
-demands them, not in advance.
+Four crates. New crates appear when compile time or dependency isolation
+demands them, not in advance — `graphicgene-import` did: its SVG reader
+(`usvg`) would have grown the main wasm module from 1,143 KB to 1,476 KB
+(about +130 KB gzipped), so it is a wasm module of its own (508 KB / 224 KB
+gzipped) that `svgImport.ts` fetches the first time an SVG is opened or
+pasted. It answers in a project file and clipboard text — formats the core
+already reads — so the core has no entry point for it.
 
 The core modules in the order data flows: `doc` (arena + change log),
 `command` (journal), `session` (the rules), then what the session drives —
@@ -456,7 +463,8 @@ graphicgene/
 ├── crates/
 │   ├── graphicgene-core/   # document, commands, the editing session, SVG, project file
 │   ├── graphicgene-render/ # incremental RenderScene, Renderer trait, CPU renderer
-│   └── graphicgene-wasm/   # thin wasm-bindgen shell over the session
+│   ├── graphicgene-wasm/   # thin wasm-bindgen shell over the session
+│   └── graphicgene-import/ # SVG → layers via usvg; its own lazily fetched wasm
 └── apps/
     ├── web/
     │   ├── src/
