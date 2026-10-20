@@ -129,12 +129,9 @@ Built on 2026-10-20 on one change to the renderer: layers.
 | ~~Shadows and blur~~ | **Done 2026-10-20.** `Effects` on any layer: one drop shadow (an offset on the page, a blur radius, a colour) and a layer blur, radii as CSS's (twice the standard deviation). The renderer draws the layer into its own buffer, makes the shadow from its alpha, and blurs with three box blurs standing in for a Gaussian; a layer's bounds grow by three deviations plus the offset, so damage covers what moved. SVG writes filters (`feDropShadow`, `feGaussianBlur`, or the chain for both), the importer reads a lone shadow or blur filter back; PDF leaves effects out — they are pixels. |
 | ~~Blend modes~~ | **Done 2026-10-20.** The sixteen of CSS, SVG and PDF, by their names, in the Layer section's menu. A shape blends its fill and stroke; a group with a blend mode — or an opacity, a mask or effects — is a layer of its own in the render scene (`RenderLayer`: a run of items drawn into a buffer, then composited once), so a translucent group no longer shows its shapes through each other. Blended in sRGB, as browsers blend `mix-blend-mode`, so exports match; linear blending waits for raster layers. Format 6. |
 
-## Next — v0.9
+## v0.9 — text and settings · done, `v0.9.0`
 
-The rest of the 2026-10-20 candidates, in the order announced to Roger.
-None is started.
-
-**v0.9 — text and settings**
+The last of the 2026-10-20 candidates, built the same day.
 
 | Item | What it needs |
 |---|---|
@@ -143,7 +140,10 @@ None is started.
 | ~~Your own fonts~~ | **Done 2026-10-20.** *Add a font…* in the font menu: a TTF, OTF or WOFF (unwrapped in the page; WOFF2 is refused, there being no Brotli in the browser's streams) goes into the document's `fonts`, base64, under a hash of its bytes, and into the session's fonts; loading a project or pasting text set in it sets it up again (`sync_document_fonts`), and a saved file drops fonts no text uses. The page hands them to the browser too, for the text field. |
 | ~~A shortcut settings page~~ | **Done 2026-10-20.** *Edit shortcuts…* in the preferences menu: every command with an id (`commands.ts`) and its keys in the keymap in use; a command's button records the next press as its key, taking it from any command that had it, and says so; reset one or all. Kept per viewer and per keymap in localStorage (`useShortcutOverrides`), applied over App's table (`withOverrides`). Escape, Enter and the arrows stay fixed. Owed: tooltips and menus still print the default keys. |
 
-**Not scheduled**
+## Next — not scheduled
+
+What is left of the 2026-10-20 list, for Roger to pick from with whatever
+his browser pass turns up.
 
 | Item | What it needs |
 |---|---|
