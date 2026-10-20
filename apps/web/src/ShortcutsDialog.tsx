@@ -36,7 +36,8 @@ export function ShortcutsDialog({ open, onOpenChange, keymap, shortcuts, overrid
   const inForce = withOverrides(shortcuts, overrides, keymap);
   const own = overrides[keymap] ?? {};
 
-  const keysOf = (id: string) => inForce.filter((s) => s.id === id);
+  // A command declared without keys is there only to be given some.
+  const keysOf = (id: string) => inForce.filter((s) => s.id === id && (s.key || s.code));
   const set = (changes: Record<string, Binding[] | undefined>) => {
     const next = { ...own };
     for (const [id, bindings] of Object.entries(changes)) {

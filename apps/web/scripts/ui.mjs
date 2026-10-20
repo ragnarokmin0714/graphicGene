@@ -1474,6 +1474,37 @@ try {
   check(keysFor("Rectangle") === "RM" && !localStorage.getItem("graphicgene:shortcuts"), "Reset all puts every key back");
   await key("Escape");
 
+  section("Pathfinder");
+  await key("Escape");
+  await key("Escape");
+  const beforePathfinder = layerCount();
+  await key("r");
+  await drag([420, 300], [520, 380], { ctrlKey: true });
+  await key("o");
+  await drag([480, 320], [580, 420], { ctrlKey: true });
+  await click(425, 305, { shiftKey: true });
+  check(!!button("Unite") && !!button("Minus front"), "with two shapes selected, the panel offers Pathfinder");
+  // The geometry is a module of its own, fetched on first use.
+  const waitFor = async (ok) => {
+    for (let i = 0; i < 100 && !ok(); i++) await wait(20);
+  };
+  await press(button("Minus front"));
+  await waitFor(() => layerCount() === beforePathfinder + 1);
+  check(layerCount() === beforePathfinder + 1, "Minus front makes one shape of the two");
+  check(frame() === "420,300 520,300 520,380 420,380", `the rectangle's box, a bite out of it (${frame()})`);
+  await checkScreen("after Minus front");
+  await key("z", { ctrlKey: true });
+  check(layerCount() === beforePathfinder + 2, "one undo step");
+  await click(425, 305);
+  await click(560, 370, { shiftKey: true });
+  await press(button("Unite"));
+  await waitFor(() => layerCount() === beforePathfinder + 1);
+  check(frame() === "420,300 580,300 580,420 420,420", `Unite covers both (${frame()})`);
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+  check(layerCount() === beforePathfinder, "and all of it undone");
+
   section("Masks and effects");
   await key("Escape");
   const beforeMasks = layerCount();

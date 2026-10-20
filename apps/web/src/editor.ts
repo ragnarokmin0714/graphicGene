@@ -34,6 +34,9 @@ export type LayerRow = {
   clips: boolean;
 };
 
+/** How Pathfinder combines shapes: all they cover, the back one cut by the rest, their overlap, or all but it. */
+export type Combine = "unite" | "minusFront" | "intersect" | "exclude";
+
 /** How a layer composites onto what is under it, by its CSS name. */
 export const BLEND_MODES = [
   "normal",
@@ -664,6 +667,16 @@ export class EditorHandle {
   /** The topmost selected shape clips the rest; false when there is no shape on top. */
   makeClippingMask(): boolean {
     return this.inner.makeClippingMask();
+  }
+
+  /** The selected shapes Pathfinder would combine, back to front, on the page; null with fewer than two. */
+  combineOperands(): { d: string; evenOdd: boolean }[] | null {
+    return JSON.parse(this.inner.combineOperands()) as { d: string; evenOdd: boolean }[] | null;
+  }
+
+  /** Replace the selected shapes with what the Pathfinder module made of them: one undo step. */
+  placeCombined(how: Combine, d: string): boolean {
+    return this.inner.placeCombined(how, d);
   }
 
   /** Run the selected text along the selected path, which goes; false without one of each. */

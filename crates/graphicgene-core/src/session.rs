@@ -1260,6 +1260,51 @@ impl Session {
         Ok(true)
     }
 
+    /// The selected shapes Pathfinder would combine, back to front, on the
+    /// page; `None` with fewer than two (see `boolean.rs`).
+    pub fn combine_operands(&self) -> Result<Option<Vec<crate::boolean::Operand>>> {
+        Ok(
+            crate::boolean::operands(&self.document, self.selection.ids())?
+                .map(|(_, shapes)| shapes),
+        )
+    }
+
+    /// Replace the selected shapes with `result`, their combination on the
+    /// page, styled and placed as `how` says. One undo step; the result
+    /// becomes the selection. False with fewer than two shapes, or an
+    /// empty result.
+    pub fn place_combined(
+        &mut self,
+        how: crate::boolean::Combine,
+        result: BezPath,
+    ) -> Result<bool> {
+        self.end_interaction()?;
+        let Some((command, id)) =
+            crate::boolean::place_command(&mut self.document, self.selection.ids(), how, result)?
+        else {
+            return Ok(false);
+        };
+        self.execute(command)?;
+        self.selection.set([id]);
+        Ok(true)
+    }
+
+    /// Combine the selected shapes with `geometry` — Pathfinder's, from its
+    /// own crate — in one call: what the page does in two, around a fetch.
+    pub fn combine_with(
+        &mut self,
+        how: crate::boolean::Combine,
+        geometry: impl FnOnce(&[crate::boolean::Operand]) -> Option<BezPath>,
+    ) -> Result<bool> {
+        let Some(shapes) = self.combine_operands()? else {
+            return Ok(false);
+        };
+        let Some(result) = geometry(&shapes) else {
+            return Ok(false);
+        };
+        self.place_combined(how, result)
+    }
+
     /// Make a clipping mask of the selection: the topmost selected shape
     /// clips the rest, in a new group that becomes the selection —
     /// Illustrator's Make Clipping Mask. One selected group whose topmost

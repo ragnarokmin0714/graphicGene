@@ -653,6 +653,32 @@ impl Editor {
         self.session.ungroup_selection().map_err(to_js)
     }
 
+    /// The selected shapes Pathfinder would combine, as JSON — `[{d,
+    /// evenOdd}]`, back to front, on the page — for the Pathfinder module;
+    /// `null` with fewer than two.
+    #[wasm_bindgen(js_name = combineOperands)]
+    pub fn combine_operands(&self) -> Result<String, JsError> {
+        let Some(shapes) = self.session.combine_operands().map_err(to_js)? else {
+            return Ok("null".into());
+        };
+        let list: Vec<Value> = shapes
+            .iter()
+            .map(|s| json!({"d": s.path.to_svg(), "evenOdd": s.even_odd}))
+            .collect();
+        to_json(&Value::Array(list))
+    }
+
+    /// Replace the selected shapes with what the Pathfinder module made of
+    /// them, `how` (`unite`, `minusFront`, `intersect`, `exclude`): SVG path
+    /// data on the page. One undo step; false with nothing to place.
+    #[wasm_bindgen(js_name = placeCombined)]
+    pub fn place_combined(&mut self, how: &str, d: &str) -> Result<bool, JsError> {
+        let how = graphicgene_core::boolean::Combine::from_name(how)
+            .ok_or_else(|| JsError::new("unknown way to combine"))?;
+        let path = BezPath::from_svg(d).map_err(|e| JsError::new(&e.to_string()))?;
+        self.session.place_combined(how, path).map_err(to_js)
+    }
+
     /// The topmost selected shape clips the rest: Illustrator's Make
     /// Clipping Mask. False when there is no shape on top to clip with.
     #[wasm_bindgen(js_name = makeClippingMask)]

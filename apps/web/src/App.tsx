@@ -21,6 +21,7 @@ import { useShortcutOverrides } from "@/useShortcutOverrides";
 import { Stage } from "@/Stage";
 import { StatusBar, type ViewActions } from "@/StatusBar";
 import { importSvg, looksLikeSvg, skippedNote } from "@/svgImport";
+import { combineSelection } from "@/pathfinder";
 import { isPicture, loadMissingImages, pictureName, readPicture } from "@/images";
 import { ToolDock } from "@/ToolDock";
 import { useEditor } from "@/useEditor";
@@ -227,6 +228,14 @@ export function App() {
     () => ({
       onAlign: (how) => run((editor) => editor.align(how)),
       onDistribute: (axis) => run((editor) => editor.distribute(axis)),
+      onCombine: (how) => {
+        void combineSelection(run, how)
+          .then((outcome) => {
+            if (outcome === "too-few") setNotice("Pathfinder needs two shapes or more; text and pictures cannot take part");
+            if (outcome === "nothing-left") setNotice("Nothing would be left: the shapes do not overlap");
+          })
+          .catch(() => setNotice("Pathfinder could not be loaded"));
+      },
     }),
     [run],
   );
@@ -650,6 +659,11 @@ export function App() {
       { id: "file.place", key: "p", mod: true, shift: true, run: () => pictureInput.current?.click() },
       { id: "file.exportSvg", key: "e", mod: true, shift: true, run: () => exportSvg() },
       ...arrows,
+      // No keys of their own, as in Illustrator: the shortcuts page can give them some.
+      ...(["unite", "minusFront", "intersect", "exclude"] as const).map((how) => ({
+        id: `path.${how}`,
+        run: () => arrangeActions.onCombine(how),
+      })),
   ];
   // The viewer's own keys in place of the ones they replaced.
   const { overrides, setOverrides } = useShortcutOverrides();

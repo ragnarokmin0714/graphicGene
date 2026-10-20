@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/graphicgene-core",
     "crates/graphicgene-import",
+    "crates/graphicgene-pathfinder",
     "crates/graphicgene-render",
     "crates/graphicgene-wasm",
 ]
@@ -34,3 +35,10 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# Pathfinder's module runs once per click, not per frame: size over speed.
+[profile.release.package.graphicgene-pathfinder]
+opt-level = "z"
+
+[profile.release.package.linesweeper]
+opt-level = "z"

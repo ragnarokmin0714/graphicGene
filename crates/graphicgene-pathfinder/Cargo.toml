@@ -1,0 +1,21 @@
+[package]
+name = "graphicgene-pathfinder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Boolean operations on paths for graphicgene's Pathfinder"
+
+# Built into a wasm module of its own, fetched the first time Pathfinder is
+# used: linesweeper would grow the main module by 64 KB gzipped (see lib.rs).
+# Depends on no graphicgene crate, so that module holds the geometry alone.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+kurbo.workspace = true
+# Boolean operations on kurbo's curves directly, so a result keeps its
+# curves rather than coming back as a polygon.
+linesweeper = "0.5"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

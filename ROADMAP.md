@@ -154,6 +154,18 @@ capture to lose; both now have checks that act as a browser does.
 | ~~Drags that sprang back~~ | **Done 2026-10-20.** Losing pointer capture mid-drag cancelled the drag, putting the shape back; a release that never arrived left the drag open for the next press to cancel. Now a lost capture finishes the drag where it got to, and a press with a drag still open finishes that first. Only `pointercancel`, the system taking over, still abandons one. |
 | ~~Cut and paste, where they can be seen~~ | **Done 2026-10-20.** They were keys only. A right-click menu on the canvas, which picks what it lands on, has cut, copy and paste — through the Clipboard API, falling back to what was copied here when the browser will not let the page read the clipboard — and duplicate, delete, group, clipping mask, arrange and select all. |
 
+## v0.10 — everyday editing · in progress
+
+Chosen on 2026-10-20, while the browser pass of v0.6–v0.9 waits: the gaps
+an Illustrator user meets daily. Several artboards waits on the model
+decision (nodes, Figma-style, behaving like Illustrator's for now, is the
+proposal).
+
+| Item | What it needs |
+|---|---|
+| ~~Pathfinder~~ | **Done 2026-10-20** (branch `feat/boolean-ops`). Unite, Minus front, Intersect, Exclude, as Illustrator's, from the properties panel with two shapes or more. `linesweeper` does the geometry on kurbo's curves, so results keep their curves; evaluated against textbook areas (within 0.01%, kurbo's circle being the difference) and 2.7 ms for two 400-curve shapes. Each shape is settled first — open paths closed, even-odd made into plain contours. In the main module it cost 64 KB gzipped, so it is `graphicgene-pathfinder`, a module fetched on first use (115 KB gzipped, `opt-level = "z"`), with the rules in the core's `boolean.rs`. One undo step; the result takes the top shape's look (the back one's for Minus front) and place. |
+| Text that wraps | A text box of a fixed width, its lines broken to fit. |
+
 ## Next — not scheduled
 
 What is left of the 2026-10-20 list, for Roger to pick from with whatever
@@ -167,7 +179,6 @@ his browser pass turns up.
 
 | Direction | What it needs |
 |---|---|
-| Boolean operations | Path intersection — numerically the hardest vector feature. Evaluate the maintained Rust implementations (such as `linesweeper`) before writing one. |
 | GPU renderer | A second `Renderer` (`vello` or `wgpu`). The incremental scene and damage rects already suit a GPU backend. Pin `wgpu`; it breaks its API most releases. |
 | Raster layers | A `Raster` node kind, pixel buffers, real blend modes and linear compositing (below). Reachable only because colour is linear `f32` in the model. |
 | Components and auto layout | Node references with overrides, on the stable `NodeId`s; auto layout fills in the layout pass that already runs every frame. |
@@ -218,9 +229,9 @@ Known and deliberate, roughly in the order it will start to hurt.
     shaping — Arabic, Indic, Thai — come out wrong. A full shaper
     (rustybuzz, harfrust) replaces `shape_line`; it costs 200–300 KB of
     gzipped wasm, so it may want loading only when such text appears.
-12. **Text boxes only grow.** Lines break at newlines, never to a width;
-    there is one weight, regular. Fixed-width boxes and bold need wrapping
-    in the layout pass and more font slices.
+12. **Text boxes only grow.** Lines break at newlines, never to a width.
+    Fixed-width boxes need wrapping in the layout pass (v0.10). Weights
+    came in v0.9.
 13. **The text field's caret follows the browser's font metrics.** The
     core uses the font's ascender and descender; a browser on some systems
     uses the OS/2 metrics instead, which can put the caret a pixel or two

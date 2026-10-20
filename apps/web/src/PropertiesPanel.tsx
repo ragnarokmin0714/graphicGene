@@ -19,6 +19,10 @@ import {
   RotateCcw,
   Scan,
   SlidersHorizontal,
+  SquaresExclude,
+  SquaresIntersect,
+  SquaresSubtract,
+  SquaresUnite,
   SquareRoundCorner,
   TextAlignCenter,
   TextAlignEnd,
@@ -40,6 +44,7 @@ import type {
   Alignment,
   Axis,
   BlendModeName,
+  Combine,
   FillKind,
   GradientFill,
   Mixed,
@@ -69,6 +74,8 @@ export type PropertyActions = {
 
 export type ArrangeActions = {
   onAlign: (how: Alignment) => void;
+  /** Combine the selected shapes into one, as Illustrator's Pathfinder. */
+  onCombine: (how: Combine) => void;
   onDistribute: (axis: Axis) => void;
 };
 
@@ -96,6 +103,14 @@ const ARTBOARD_PRESETS: { label: string; width: number; height: number }[] = [
   { label: "Story 1080 × 1920", width: 1080, height: 1920 },
   { label: "Phone 390 × 844", width: 390, height: 844 },
   { label: "Desktop 1440 × 1024", width: 1440, height: 1024 },
+];
+
+/** Pathfinder's shape modes, in Illustrator's order. */
+const PATHFINDER: { how: Combine; label: string; icon: React.ReactNode }[] = [
+  { how: "unite", label: "Unite", icon: <SquaresUnite /> },
+  { how: "minusFront", label: "Minus front", icon: <SquaresSubtract /> },
+  { how: "intersect", label: "Intersect", icon: <SquaresIntersect /> },
+  { how: "exclude", label: "Exclude", icon: <SquaresExclude /> },
 ];
 
 /** The align buttons, in the order design tools lay them out. */
@@ -154,6 +169,7 @@ function Sections({
   onSet,
   onAlign,
   onDistribute,
+  onCombine,
   fonts,
   onAddFont,
 }: Props & { properties: Properties }) {
@@ -188,6 +204,16 @@ function Sections({
           />
         </div>
       </Section>
+
+      {p.count > 1 && (
+        <Section title="Pathfinder">
+          <div className="flex items-center gap-0.5">
+            {PATHFINDER.map(({ how, label, icon }) => (
+              <IconButton key={how} label={label} icon={icon} onClick={() => onCombine(how)} />
+            ))}
+          </div>
+        </Section>
+      )}
 
       <Section title="Position">
         <div className="grid grid-cols-2 gap-1.5">

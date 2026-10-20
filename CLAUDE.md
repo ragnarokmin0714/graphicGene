@@ -471,13 +471,21 @@ demands them, not in advance — `graphicgene-import` did: its SVG reader
 (about +130 KB gzipped), so it is a wasm module of its own (508 KB / 224 KB
 gzipped) that `svgImport.ts` fetches the first time an SVG is opened or
 pasted. It answers in a project file and clipboard text — formats the core
-already reads — so the core has no entry point for it.
+already reads — so the core has no entry point for it. So did
+`graphicgene-pathfinder` (five crates now): its boolean operations
+(`linesweeper`) measured +64 KB gzipped in the main module, so they are a
+module of their own (115 KB gzipped, fetched by `pathfinder.ts` on first
+use). It depends on no graphicgene crate: the core's `boolean.rs` hands out
+the shapes on the page (`combineOperands`) and places what comes back
+(`placeCombined`), keeping the rules — what takes part, where the result
+goes, whose look it takes — in the core.
 
 The core modules in the order data flows: `doc` (arena + change log),
 `command` (journal), `session` (the rules), then what the session drives —
 `selection`, `hit`, `gesture`, `anchors`, `pen`, `path_edit`, `properties`,
 `layers`, `align`, `snap`, `appearance`, `clipboard`, `shape` (recipes),
-`pencil` (smoothing), `guides`, `image` (placed pictures) — then `fonts` and `text`, and the outputs: `layout`,
+`pencil` (smoothing), `guides`, `image` (placed pictures), `boolean`
+(Pathfinder's rules) — then `fonts` and `text`, and the outputs: `layout`,
 `svg`, `pdf`, `project`. `testing` (behind a feature, for tests only) builds a font
 in code.
 
@@ -489,7 +497,8 @@ graphicgene/
 │   ├── graphicgene-core/   # document, commands, the editing session, SVG, project file
 │   ├── graphicgene-render/ # incremental RenderScene, Renderer trait, CPU renderer
 │   ├── graphicgene-wasm/   # thin wasm-bindgen shell over the session
-│   └── graphicgene-import/ # SVG → layers via usvg; its own lazily fetched wasm
+│   ├── graphicgene-import/ # SVG → layers via usvg; its own lazily fetched wasm
+│   └── graphicgene-pathfinder/ # boolean ops via linesweeper; likewise
 └── apps/
     ├── web/
     │   ├── src/
@@ -570,6 +579,7 @@ Current shipped size, so regressions are visible rather than gradual:
 |---|---|---|
 | wasm (wasm-opt applied) | 1,356 KB | 539 KB |
 | wasm: the SVG importer, fetched on first use | 539 KB | 238 KB |
+| wasm: Pathfinder's geometry, fetched on first use | 255 KB | 115 KB |
 | js (React + Radix + app) | 545 KB | 172 KB |
 | js chunk: Noto Sans TC's unicode ranges, fetched after start-up | 82 KB | 34 KB |
 | css (incl. tw-animate-css) | 45 KB | 9 KB |
