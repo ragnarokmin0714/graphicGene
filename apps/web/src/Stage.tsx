@@ -417,11 +417,12 @@ export function Stage({ editor, revision, run, tool, nextFill, view, menu }: Pro
       onDoubleClick={onDoubleClick}
       onMouseDown={(event) => {
         // The middle button's default is autoscroll; here it pans. And a
-        // press that has just opened text to type must keep the text
-        // field focused: the browser's own default for a press on the
-        // canvas, which comes after ours, would move focus away from it,
-        // and the typing would go nowhere.
-        if (event.button === 1 || (event.button === 0 && editor.current?.mode === "text")) {
+        // press that opens text to type, now or on release (a text box
+        // being drawn), must keep the text field focused: the browser's
+        // own default for a press on the canvas, which comes after ours,
+        // would move focus away from it, and the typing would go nowhere.
+        const typing = editor.current?.mode === "text" || editor.current?.tool === "text";
+        if (event.button === 1 || (event.button === 0 && typing)) {
           event.preventDefault();
         }
       }}
