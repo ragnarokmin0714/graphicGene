@@ -51,17 +51,24 @@ render scene's layers, and on them sixteen blend modes, clipping masks,
 drop shadows and layer blur. v0.9, text and settings, is tagged `v0.9.0`:
 mixed sizes, weights and colours in one text, the user's own fonts kept in
 the project, text on a path, and a page to change any shortcut.
+`v0.9.1` fixed what Roger's first browser look at them found: typing
+that lost focus, drags that sprang back, and cut and paste he could not
+see (now on a right-click menu). v0.10, everyday editing, is tagged
+`v0.10.0`, built before his browser pass at his request: Pathfinder's
+four ways of combining shapes, in a module fetched on first use; text
+boxes that wrap to a fixed width; and several artboards, nodes of their
+own beside the layers, exported a file or a PDF page each.
 What is next, and the known architectural debt, is in `ROADMAP.md`.
 
 **Verified — the bar for any change:**
 
-- `cargo test --workspace` — 261 tests, including a randomized check that
+- `cargo test --workspace` — 281 tests, including a randomized check that
   incremental redraws equal full redraws pixel for pixel, through a zoomed
   view too
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - the web build (`tsc -b` + Vite)
 - `pnpm smoke` — the real wasm module end to end, asserting on pixels
-- `pnpm ui` — the React app driven in jsdom against the real core: 363
+- `pnpm ui` — the React app driven in jsdom against the real core: 398
   checks, including zoom and pan, the properties panel and its colour
   picker, the layer panel's rename, toggles and drag to reorder, the
   clipboard, the desktop app's storage through a stand-in for its Rust
@@ -450,9 +457,10 @@ browser decodes (at most 4096 px on the longer side, to spare wasm memory),
 the core draws, and after a load or a paste from another document
 `imagesVersion` moves and the page decodes the files again. An older build
 refuses a 5 rather than fill an even-odd shape's holes or meet a layer it
-does not know. Versions 6 to 8 (v0.8–v0.10) added blend modes, effects and
+does not know. Versions 6 to 9 (v0.8–v0.10) added blend modes, effects and
 clipping masks; text spans, weights, the user's fonts and text on a path;
-and fixed-width text boxes — each documented at `FORMAT_VERSION`.
+fixed-width text boxes; and several artboards — each documented at
+`FORMAT_VERSION`.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,
@@ -581,12 +589,12 @@ Current shipped size, so regressions are visible rather than gradual:
 
 | Asset | Raw | Gzip |
 |---|---|---|
-| wasm (wasm-opt applied) | 1,356 KB | 539 KB |
+| wasm (wasm-opt applied) | 1,403 KB | 545 KB |
 | wasm: the SVG importer, fetched on first use | 539 KB | 238 KB |
 | wasm: Pathfinder's geometry, fetched on first use | 255 KB | 115 KB |
-| js (React + Radix + app) | 545 KB | 172 KB |
+| js (React + Radix + app) | 555 KB | 173 KB |
 | js chunk: Noto Sans TC's unicode ranges, fetched after start-up | 82 KB | 34 KB |
-| css (incl. tw-animate-css) | 45 KB | 9 KB |
+| css (incl. tw-animate-css) | 48 KB | 9 KB |
 | font (Inter, latin subset) | 48 KB | — |
 
 The wasm was 999 KB / 393 KB at v0.3; v0.5 added 82 KB / 35 KB — mostly
@@ -600,7 +608,9 @@ v0.8 added 46 KB / 19 KB: tiny-skia's blend-mode and pattern pipelines,
 masks, and the layers and blur. v0.9 added 66 KB / 26 KB: spans and
 weights in the layout, kurbo's arc length for text on a path, and the
 fonts the document keeps. The js grew 42 KB / 12 KB, mostly Radix's dialog
-for the shortcuts page and the bold slices' file table.
+for the shortcuts page and the bold slices' file table. v0.10 added
+47 KB / 6 KB: line breaking, the artboards and their exports, and
+Pathfinder's boundary — its geometry is the module of its own above.
 
 The browser fetches only the Inter subsets whose unicode-range the page uses,
 so the other subset files in `dist/` cost nothing unless that script appears.
