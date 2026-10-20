@@ -163,7 +163,7 @@ proposal).
 
 | Item | What it needs |
 |---|---|
-| ~~Pathfinder~~ | **Done 2026-10-20** (branch `feat/boolean-ops`). Unite, Minus front, Intersect, Exclude, as Illustrator's, from the properties panel with two shapes or more. `linesweeper` does the geometry on kurbo's curves, so results keep their curves; evaluated against textbook areas (within 0.01%, kurbo's circle being the difference) and 2.7 ms for two 400-curve shapes. Each shape is settled first — open paths closed, even-odd made into plain contours. In the main module it cost 64 KB gzipped, so it is `graphicgene-pathfinder`, a module fetched on first use (115 KB gzipped, `opt-level = "z"`), with the rules in the core's `boolean.rs`. One undo step; the result takes the top shape's look (the back one's for Minus front) and place. |
+| ~~Pathfinder~~ | **Done 2026-10-20** (branch `feat/everyday-editing`). Unite, Minus front, Intersect, Exclude, as Illustrator's, from the properties panel with two shapes or more. `linesweeper` does the geometry on kurbo's curves, so results keep their curves; evaluated against textbook areas (within 0.01%, kurbo's circle being the difference) and 2.7 ms for two 400-curve shapes. Each shape is settled first — open paths closed, even-odd made into plain contours. In the main module it cost 64 KB gzipped, so it is `graphicgene-pathfinder`, a module fetched on first use (115 KB gzipped, `opt-level = "z"`), with the rules in the core's `boolean.rs`. One undo step; the result takes the top shape's look (the back one's for Minus front) and place. |
 | Text that wraps | A text box of a fixed width, its lines broken to fit. |
 
 ## Next — not scheduled
