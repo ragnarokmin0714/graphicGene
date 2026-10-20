@@ -140,7 +140,7 @@ None is started.
 |---|---|
 | ~~Mixed styles in one text~~ | **Done 2026-10-20.** `TextNode::spans`: sorted, apart, characters `start..end` overriding size, weight or fill — edited as per-character overrides and folded back into spans, so neighbours that agree merge. Typing carries them (`retext`: what is typed takes the style before it); while typing with characters selected — the field reports its selection natively — the panel's size, weight and colour change only them, as part of the typing's one undo step; set for the whole text they replace the spans. Lines grow to their largest size. Weights are real faces: fonts are kept by family and weight (OS/2), the core reports missing glyphs per weight, and the page fetches the bold slices (`fonts.ts`). Coloured spans draw, and export, as a path per colour. Format 7. Owed: the text field's caret is set in the text's own size, so it drifts beside a span of another size. |
 | Text on a path | Glyphs laid along a curve, for badges and logos. |
-| Your own fonts | Load a font file from disk, kept with the project; today only the two bundled families. |
+| ~~Your own fonts~~ | **Done 2026-10-20.** *Add a font…* in the font menu: a TTF, OTF or WOFF (unwrapped in the page; WOFF2 is refused, there being no Brotli in the browser's streams) goes into the document's `fonts`, base64, under a hash of its bytes, and into the session's fonts; loading a project or pasting text set in it sets it up again (`sync_document_fonts`), and a saved file drops fonts no text uses. The page hands them to the browser too, for the text field. |
 | A shortcut settings page | Rebind keys one by one — left out of issue #3, where the Illustrator preset covered the request. |
 
 **Not scheduled**

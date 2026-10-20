@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::color::LinearRgba;
 use crate::command::Command;
+use crate::doc::StoredFont;
 use crate::error::{CoreError, Result};
 use crate::geom::{Affine, Point, Rect};
 use crate::node::{Node, NodeId, NodeKind};
@@ -54,6 +55,51 @@ impl Session {
     /// Take a font's bytes — TrueType or OpenType. Returns its family.
     pub fn add_font(&mut self, data: Vec<u8>) -> Result<String> {
         self.fonts.add(data)
+    }
+
+    /// A font the user brought: kept in the document, so it travels with
+    /// it, and set up to draw with. Returns its family; `BadFont` for a file
+    /// that is not a TrueType or OpenType font.
+    pub fn add_document_font(&mut self, data: Vec<u8>) -> Result<String> {
+        let (family, weight) = crate::fonts::describe(&data)?;
+        let key = crate::image::key(&data);
+        self.fonts.add_once(data.clone())?;
+        self.document.insert_font(
+            key,
+            StoredFont {
+                family: family.clone(),
+                weight,
+                data,
+            },
+        );
+        Ok(family)
+    }
+
+    /// The families of the document's own fonts, each once.
+    pub fn document_families(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for font in self.document.fonts().values() {
+            if !out.contains(&font.family) {
+                out.push(font.family.clone());
+            }
+        }
+        out
+    }
+
+    /// Set up the document's own fonts to draw with: after a load, or a
+    /// paste that brought some.
+    pub(super) fn sync_document_fonts(&mut self) {
+        let files: Vec<Vec<u8>> = self
+            .document
+            .fonts()
+            .values()
+            .map(|f| f.data.clone())
+            .collect();
+        for data in files {
+            // Checked when they were added; a file edited by hand that no
+            // longer parses is left out, and its text falls back.
+            let _ = self.fonts.add_once(data);
+        }
     }
 
     /// Families in the order they arrived; the first sets new text.

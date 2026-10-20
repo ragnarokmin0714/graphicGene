@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { SWATCHES } from "@/color";
 import type { EditorMode, Tool } from "@/editor";
 import { encodePng } from "@/files";
-import { loadBaseFonts, loadMissingFonts } from "@/fonts";
+import { fontFile, loadBaseFonts, loadMissingFonts, showDocumentFonts } from "@/fonts";
 import { Header } from "@/Header";
 import { type LayerActions, LayerPanel } from "@/LayerPanel";
 import { detectPlatform, type OpenedFile, type Platform } from "@/platform";
@@ -91,6 +91,7 @@ export function App() {
   const [platform, setPlatform] = useState<Platform | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pictureInput = useRef<HTMLInputElement>(null);
+  const fontInput = useRef<HTMLInputElement>(null);
   /**
    * Autosave stays off until the stored project has been read back — or
    * for good, if it could not be loaded, so an empty document never
@@ -260,6 +261,27 @@ export function App() {
     glyphsSeen.current = core.glyphsVersion;
     void loadMissingFonts(core).then((added) => added && run(() => {}));
   });
+  // The document's own fonts go to the browser too, for the text field.
+  useEffect(() => {
+    if (editor.current) showDocumentFonts(editor.current);
+  });
+  const documentFamilies = [...new Set((core?.documentFonts() ?? []).map((f) => f.family))];
+
+  /** A font file from disk into the document, and onto the selected text. */
+  async function addFont(file: File) {
+    try {
+      const sfnt = await fontFile(file);
+      // Not through `run`, which shows a refusal as an error: a file that
+      // is not a font is the user's to hear about, not a fault.
+      const family = editor.current?.addDocumentFont(sfnt);
+      if (!family) return;
+      run((editor) => editor.setProperty({ fontFamily: family }));
+      setNotice(`Added the font ${family}`);
+    } catch (e) {
+      setNotice(`Could not add ${file.name}: ${e instanceof Error ? e.message : "not a font"}`);
+    }
+  }
+
   // Pictures arrive as files: after a load or a paste from another
   // document, their pixels are decoded again.
   const imagesSeen = useRef(0);
@@ -606,6 +628,18 @@ export function App() {
           }}
         />
         <input
+          ref={fontInput}
+          type="file"
+          accept=".ttf,.otf,.woff,font/ttf,font/otf,font/woff"
+          aria-label="Font to add"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void addFont(file);
+          }}
+        />
+        <input
           ref={pictureInput}
           type="file"
           accept="image/*"
@@ -656,6 +690,8 @@ export function App() {
             properties={properties}
             artboard={artboard}
             onArtboard={onArtboard}
+            fonts={documentFamilies}
+            onAddFont={() => fontInput.current?.click()}
             {...propertyActions}
             {...arrangeActions}
           />

@@ -20,6 +20,15 @@ use crate::geom::{Affine, BezPath, Bounds, Size, empty_bounds, union};
 use crate::image::{Bitmap, StoredImage};
 use crate::node::{Node, NodeId, NodeKind};
 
+/// A font file kept in a document.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredFont {
+    pub family: String,
+    pub weight: u16,
+    #[serde(with = "crate::image::base64")]
+    pub data: Vec<u8>,
+}
+
 /// The artboard every v0.1 document was drawn on, and the size of a new one.
 pub const DEFAULT_ARTBOARD: Size = Size::new(800.0, 600.0);
 
@@ -38,6 +47,11 @@ pub struct Document {
     /// many layers show it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     images: BTreeMap<String, StoredImage>,
+    /// Fonts the user brought, kept with the document so it opens the same
+    /// anywhere, by a key from their bytes. The bundled families are not
+    /// here: whoever opens a document supplies those.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fonts: BTreeMap<String, StoredFont>,
     /// Not saved: a document fresh from a file has changed "everything".
     #[serde(skip, default = "Changes::everything")]
     changes: Changes,
@@ -88,6 +102,7 @@ impl Document {
             artboard: DEFAULT_ARTBOARD,
             guides: Vec::new(),
             images: BTreeMap::new(),
+            fonts: BTreeMap::new(),
             changes: Changes::everything(),
             structure_version: 0,
         }
@@ -121,6 +136,20 @@ impl Document {
 
     pub fn root(&self) -> NodeId {
         self.root
+    }
+
+    pub fn fonts(&self) -> &BTreeMap<String, StoredFont> {
+        &self.fonts
+    }
+
+    /// Keep a font file under `key`, unless it is there already. Returns
+    /// whether it was new. Like a picture, not an undoable change.
+    pub fn insert_font(&mut self, key: String, font: StoredFont) -> bool {
+        if self.fonts.contains_key(&key) {
+            return false;
+        }
+        self.fonts.insert(key, font);
+        true
     }
 
     pub fn images(&self) -> &BTreeMap<String, StoredImage> {
@@ -419,6 +448,15 @@ impl Document {
             })
             .collect();
         self.images.retain(|key, _| shown.contains(key));
+        let families: BTreeSet<String> = self
+            .nodes
+            .values()
+            .filter_map(|node| match &node.kind {
+                NodeKind::Text(text) => Some(text.style.family.clone()),
+                _ => None,
+            })
+            .collect();
+        self.fonts.retain(|_, font| families.contains(&font.family));
     }
 }
 

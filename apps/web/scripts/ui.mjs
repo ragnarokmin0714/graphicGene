@@ -1330,6 +1330,34 @@ try {
   await key("z", { ctrlKey: true });
   check(layerCount() === mixedBefore, "one undo takes it all away");
 
+  section("Your own fonts");
+  const settle = async (ok) => {
+    for (let i = 0; i < 100 && !ok(); i++) await wait(20);
+  };
+  await key("t");
+  await click(120, 470);
+  await type("Hi");
+  await key("Escape");
+  const fontInput = document.querySelector('input[aria-label="Font to add"]');
+  const italic = await readFile(new URL("../node_modules/@fontsource/inter/files/inter-latin-400-italic.woff", import.meta.url));
+  Object.defineProperty(fontInput, "files", {
+    value: [new File([italic], "inter-italic.woff", { type: "font/woff" })],
+    configurable: true,
+  });
+  await act(async () => fontInput.dispatchEvent(new window.Event("change", { bubbles: true })));
+  await settle(() => status().includes("Added the font"));
+  check(status().includes("Added the font Inter"), `a font file from disk is added (${status()})`);
+  const withFont = JSON.parse(await downloadProject());
+  check(Object.keys(withFont.document.fonts ?? {}).length === 1, "and kept in the project file");
+  const badFont = new File(["no font here"], "broken.ttf", { type: "font/ttf" });
+  Object.defineProperty(fontInput, "files", { value: [badFont], configurable: true });
+  await act(async () => fontInput.dispatchEvent(new window.Event("change", { bubbles: true })));
+  await settle(() => status().includes("broken.ttf"));
+  check(status().includes("Could not add broken.ttf"), `a file that is not a font says so (${status()})`);
+  await key("Escape");
+  await key("z", { ctrlKey: true });
+  await key("z", { ctrlKey: true });
+
   section("Masks and effects");
   await key("Escape");
   const beforeMasks = layerCount();

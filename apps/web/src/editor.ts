@@ -682,6 +682,20 @@ export class EditorHandle {
     return this.inner.addFont(sfnt);
   }
 
+  /** A font the user brought, TrueType or OpenType, kept in the document. Returns its family. */
+  addDocumentFont(sfnt: Uint8Array): string {
+    return this.inner.addDocumentFont(sfnt);
+  }
+
+  /** The fonts the document brought. */
+  documentFonts(): { key: string; family: string; weight: number }[] {
+    return JSON.parse(this.inner.documentFonts()) as { key: string; family: string; weight: number }[];
+  }
+
+  documentFont(key: string): Uint8Array {
+    return this.inner.documentFont(key);
+  }
+
   /**
    * Place a picture in the middle of the view: its file (PNG or JPEG), its
    * size in pixels as the file says, and its pixels as decoded — straight

@@ -174,6 +174,30 @@ export async function loadMissingFonts(editor: EditorHandle): Promise<boolean> {
   return added.some(Boolean);
 }
 
+const shown = new Set<string>();
+
+/**
+ * The document's own fonts to the browser too, for the text field typing
+ * in them: once each, whenever a document brings new ones.
+ */
+export function showDocumentFonts(editor: EditorHandle): void {
+  if (typeof FontFace === "undefined" || !("fonts" in document)) return;
+  for (const { key, family, weight } of editor.documentFonts()) {
+    if (shown.has(key)) continue;
+    shown.add(key);
+    const data = editor.documentFont(key);
+    document.fonts.add(new FontFace(family, data as Uint8Array<ArrayBuffer>, { weight: String(weight) }));
+  }
+}
+
+/** A font file as the core reads it: WOFF unwrapped; WOFF2 refused. */
+export async function fontFile(file: Blob): Promise<Uint8Array<ArrayBuffer>> {
+  const data = await file.arrayBuffer();
+  const tag = new TextDecoder("latin1").decode(new Uint8Array(data, 0, 4));
+  if (tag === "wOF2") throw new Error("WOFF2 is not read: use the TTF, OTF or WOFF file");
+  return tag === "wOFF" ? woffToSfnt(data) : new Uint8Array(data);
+}
+
 /**
  * WOFF 1.0 to the sfnt it wraps: each table is zlib-compressed on its own,
  * and the browser's `DecompressionStream` undoes that — no inflater in the

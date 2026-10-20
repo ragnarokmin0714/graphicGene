@@ -385,6 +385,7 @@ impl Session {
         self.selection.clear();
         self.generation += 1;
         self.images_version += 1;
+        self.sync_document_fonts();
         Ok(())
     }
 
@@ -1390,10 +1391,12 @@ impl Session {
         };
         self.execute(command)?;
         self.selection.set(pasted);
-        // From another document, pictures come as files with no pixels.
+        // From another document, pictures come as files with no pixels,
+        // and the user's fonts as files to set up.
         if !self.document.missing_pixels().is_empty() {
             self.images_version += 1;
         }
+        self.sync_document_fonts();
         Ok(true)
     }
 

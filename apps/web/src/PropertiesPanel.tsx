@@ -79,6 +79,10 @@ type Props = PropertyActions &
     /** The artboard's size, shown — and set — when nothing is selected. */
     artboard: { width: number; height: number };
     onArtboard: (width: number, height: number) => void;
+    /** Families of the fonts the document brought, offered after the bundled ones. */
+    fonts: string[];
+    /** Pick a font file to add to the document. */
+    onAddFont: () => void;
   };
 
 /** Sizes people start from, in document units (CSS px; print sizes at 72 per inch). */
@@ -150,6 +154,8 @@ function Sections({
   onSet,
   onAlign,
   onDistribute,
+  fonts,
+  onAddFont,
 }: Props & { properties: Properties }) {
   /** The four callbacks a field needs, for one property. */
   const field = <T,>(change: (value: T) => PropertyChange) => ({
@@ -235,7 +241,12 @@ function Sections({
         <Section title="Text">
           <div className="flex items-center gap-1">
             <div className="min-w-0 flex-1">
-              <FamilyMenu family={p.text.family} onSet={(fontFamily) => onSet({ fontFamily })} />
+              <FamilyMenu
+                family={p.text.family}
+                fonts={fonts}
+                onAddFont={onAddFont}
+                onSet={(fontFamily) => onSet({ fontFamily })}
+              />
             </div>
             <IconButton
               label="Bold"
@@ -842,7 +853,18 @@ function ArtboardSection({
   );
 }
 
-function FamilyMenu({ family, onSet }: { family: string | Mixed; onSet: (family: string) => void }) {
+function FamilyMenu({
+  family,
+  fonts,
+  onAddFont,
+  onSet,
+}: {
+  family: string | Mixed;
+  fonts: string[];
+  onAddFont: () => void;
+  onSet: (family: string) => void;
+}) {
+  const names = [...FAMILY_NAMES, ...fonts.filter((name) => !(FAMILY_NAMES as readonly string[]).includes(name))];
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -858,11 +880,14 @@ function FamilyMenu({ family, onSet }: { family: string | Mixed; onSet: (family:
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
-        {FAMILY_NAMES.map((name) => (
+        {names.map((name) => (
           <DropdownMenuItem key={name} onSelect={() => onSet(name)} style={{ fontFamily: `"${name}"` }}>
             {name}
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
+        {/* Kept in the document, so it opens the same anywhere. */}
+        <DropdownMenuItem onSelect={onAddFont}>Add a font…</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

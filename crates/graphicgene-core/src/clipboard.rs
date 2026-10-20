@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::command::Command;
-use crate::doc::Document;
+use crate::doc::{Document, StoredFont};
 use crate::error::Result;
 use crate::geom::{Affine, Bounds, Shape, Size, empty_bounds, is_empty_bounds, union};
 use crate::image::StoredImage;
@@ -35,6 +35,9 @@ struct Clip {
     /// document too.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     images: BTreeMap<String, StoredImage>,
+    /// The user's fonts the text among `nodes` is set in.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    fonts: BTreeMap<String, StoredFont>,
 }
 
 /// A node with its descendants inline, instead of as ids into an arena.
@@ -65,11 +68,22 @@ pub fn copy(doc: &Document, ids: &[NodeId]) -> Result<Option<String>> {
             }
         });
     }
+    let mut families = std::collections::BTreeSet::new();
+    for tree in &nodes {
+        tree.families(&mut families);
+    }
+    let fonts = doc
+        .fonts()
+        .iter()
+        .filter(|(_, font)| families.contains(&font.family))
+        .map(|(key, font)| (key.clone(), font.clone()))
+        .collect();
     let clip = Clip {
         mark: MARK.to_owned(),
         version: VERSION,
         nodes,
         images,
+        fonts,
     };
     Ok(Some(serde_json::to_string(&clip)?))
 }
@@ -94,6 +108,9 @@ pub fn paste(
     }
     for (key, image) in clip.images {
         doc.insert_image(key, image);
+    }
+    for (key, font) in clip.fonts {
+        doc.insert_font(key, font);
     }
     let index = index.unwrap_or(doc.children_of(parent)?.len());
     // Copied nodes carry world transforms; inside a moved group they need
@@ -144,6 +161,16 @@ pub fn duplicate(doc: &mut Document, ids: &[NodeId]) -> Result<Option<(Command, 
 }
 
 impl Tree {
+    /// The families of every text in this tree.
+    fn families(&self, into: &mut std::collections::BTreeSet<String>) {
+        if let NodeKind::Text(text) = &self.node.kind {
+            into.insert(text.style.family.clone());
+        }
+        for child in &self.children {
+            child.families(into);
+        }
+    }
+
     /// Call `f` with the key of every picture in this tree.
     fn pictures(&self, f: &mut impl FnMut(&str)) {
         if let NodeKind::Image(image) = &self.node.kind {

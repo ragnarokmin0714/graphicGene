@@ -28,6 +28,15 @@ struct Font {
 }
 
 impl Fonts {
+    /// Take a font's bytes, unless the same font is here already. Returns
+    /// its family name.
+    pub fn add_once(&mut self, data: Vec<u8>) -> Result<String> {
+        if let Some(font) = self.faces.iter().find(|f| *f.data == *data) {
+            return Ok(font.family.clone());
+        }
+        self.add(data)
+    }
+
     /// Take a font's bytes. Returns its family name.
     pub fn add(&mut self, data: Vec<u8>) -> Result<String> {
         let face = ttf_parser::Face::parse(&data, 0).map_err(|_| CoreError::BadFont)?;
@@ -70,6 +79,14 @@ impl Fonts {
             })
             .collect()
     }
+}
+
+/// A font file's family and weight, or `BadFont` for anything that is not
+/// a TrueType or OpenType font.
+pub fn describe(data: &[u8]) -> Result<(String, u16)> {
+    let face = ttf_parser::Face::parse(data, 0).map_err(|_| CoreError::BadFont)?;
+    let family = family_name(&face).ok_or(CoreError::BadFont)?;
+    Ok((family, face.weight().to_number()))
 }
 
 /// The typographic family name if there is one — "Noto Sans TC" rather than

@@ -747,6 +747,39 @@ impl Editor {
         self.session.add_font(bytes.to_vec()).map_err(to_js)
     }
 
+    /// A font the user brought — TrueType or OpenType, not WOFF — kept in
+    /// the document. Returns its family.
+    #[wasm_bindgen(js_name = addDocumentFont)]
+    pub fn add_document_font(&mut self, bytes: &[u8]) -> Result<String, JsError> {
+        self.session
+            .add_document_font(bytes.to_vec())
+            .map_err(to_js)
+    }
+
+    /// The document's own fonts, as JSON: `[{key, family, weight}]`, for the
+    /// page's font menu and its text field.
+    #[wasm_bindgen(js_name = documentFonts)]
+    pub fn document_fonts(&self) -> Result<String, JsError> {
+        let list: Vec<Value> = self
+            .session
+            .document()
+            .fonts()
+            .iter()
+            .map(|(key, f)| json!({"key": key, "family": f.family, "weight": f.weight}))
+            .collect();
+        to_json(&Value::Array(list))
+    }
+
+    /// One of the document's fonts, by key: its file.
+    #[wasm_bindgen(js_name = documentFont)]
+    pub fn document_font(&self, key: &str) -> Vec<u8> {
+        self.session
+            .document()
+            .fonts()
+            .get(key)
+            .map_or_else(Vec::new, |f| f.data.clone())
+    }
+
     /// The families at hand, as a JSON array, first loaded first.
     #[wasm_bindgen(js_name = fontFamilies)]
     pub fn font_families(&self) -> Result<String, JsError> {
