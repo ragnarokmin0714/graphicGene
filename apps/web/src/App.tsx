@@ -427,20 +427,26 @@ export function App() {
     if (json !== undefined) deliver(PROJECT_FILE, json, "application/json");
   };
 
-  const exportSvg = () => {
-    const svg = run((editor) => editor.exportSvg());
-    if (svg !== undefined) deliver(SVG_FILE, svg, "image/svg+xml");
+  // With `selection`, the selected layers alone, cropped to what they paint.
+  const named = (file: string, selection: boolean) => (selection ? file.replace(".", "-selection.") : file);
+
+  const exportSvg = (selection = false) => {
+    const svg = run((editor) => editor.exportSvg(selection));
+    if (svg !== undefined) deliver(named(SVG_FILE, selection), svg, "image/svg+xml");
   };
 
-  const exportPdf = () => {
-    const pdf = run((editor) => editor.exportPdf());
-    if (pdf !== undefined) deliver(PDF_FILE, new Blob([pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }), "application/pdf");
+  const exportPdf = (selection: boolean) => {
+    const pdf = run((editor) => editor.exportPdf(selection));
+    if (pdf === undefined) return;
+    const blob = new Blob([pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" });
+    deliver(named(PDF_FILE, selection), blob, "application/pdf");
   };
 
-  const exportPng = (scale: number, transparent: boolean) => {
-    const image = run((editor) => editor.exportImage(scale, transparent));
+  const exportPng = (scale: number, transparent: boolean, selection: boolean) => {
+    const image = run((editor) => editor.exportImage(scale, transparent, selection));
     if (!image) return;
-    const filename = scale === 1 ? PNG_FILE : PNG_FILE.replace(".png", `@${scale}x.png`);
+    const file = named(PNG_FILE, selection);
+    const filename = scale === 1 ? file : file.replace(".png", `@${scale}x.png`);
     encodePng(image)
       .then((png) => deliver(filename, png, "image/png"))
       .catch(() => setNotice("Could not encode a PNG"));
@@ -557,7 +563,7 @@ export function App() {
       { key: "o", mod: true, run: open },
       // Illustrator's Place.
       { key: "p", mod: true, shift: true, run: () => pictureInput.current?.click() },
-      { key: "e", mod: true, shift: true, run: exportSvg },
+      { key: "e", mod: true, shift: true, run: () => exportSvg() },
       ...arrows,
     ],
     keymap,
@@ -573,6 +579,7 @@ export function App() {
           onDownload={downloadProject}
           onExportSvg={exportSvg}
           onExportPdf={exportPdf}
+          hasSelection={selectionCount > 0}
           onExportPng={exportPng}
           keymap={keymap}
           onKeymap={setKeymap}

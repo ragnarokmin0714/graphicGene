@@ -16,9 +16,10 @@ use serde::{Deserialize, Serialize};
 use crate::command::Command;
 use crate::doc::Document;
 use crate::error::Result;
+use crate::geom::{Affine, Bounds, Shape, Size, empty_bounds, is_empty_bounds, union};
 use crate::image::StoredImage;
 use crate::layers;
-use crate::node::{Node, NodeId, NodeKind};
+use crate::node::{LineCap, LineJoin, Node, NodeId, NodeKind};
 
 /// Marks clipboard text as graphicgene nodes.
 const MARK: &str = "graphicgene/nodes";
@@ -152,6 +153,112 @@ impl Tree {
             child.pictures(f);
         }
     }
+}
+
+/// The layers `ids`, with everything inside them, as a document of their
+/// own on an artboard cropped to what they paint — strokes included — at
+/// the same scale: how a selection is exported, by the exporters a
+/// document has. Each keeps where it is on the page and the opacity its
+/// groups gave it; pictures keep their files and pixels, text its layout.
+/// `None` when they paint nothing.
+pub fn extract(doc: &Document, ids: &[NodeId]) -> Result<Option<Document>> {
+    let roots = layers::roots(doc, ids)?;
+    let mut area = empty_bounds();
+    for &id in &roots {
+        area = union(area, painted(doc, id, doc.world_transform(id)?)?);
+    }
+    if is_empty_bounds(area) || area.width() <= 0.0 || area.height() <= 0.0 {
+        return Ok(None);
+    }
+    let mut out = Document::with_artboard(Size::new(area.width(), area.height()));
+    let shift = Affine::translate((-area.x0, -area.y0));
+    let root = out.root();
+    for (index, &id) in roots.iter().enumerate() {
+        let mut tree = tree(doc, id)?;
+        tree.node.common.transform = shift * doc.world_transform(id)?;
+        let mut parent = doc.get(id)?.common.parent;
+        while let Some(p) = parent {
+            let node = doc.get(p)?;
+            tree.node.common.opacity *= node.common.opacity;
+            parent = node.common.parent;
+        }
+        let mut keys = Vec::new();
+        tree.pictures(&mut |key| keys.push(key.to_owned()));
+        for key in keys {
+            if let Some(image) = doc.image(&key) {
+                out.insert_image(key, image.clone());
+            }
+        }
+        let id = place(&mut out, tree);
+        out.attach(id, root, index)?;
+    }
+    Ok(Some(out))
+}
+
+/// What `id` and its visible descendants paint, on the page: a stroke's
+/// outline, not just its path, so a thick or mitred edge is not cut off.
+fn painted(doc: &Document, id: NodeId, world: Affine) -> Result<Bounds> {
+    let node = doc.get(id)?;
+    if !node.common.visible {
+        return Ok(empty_bounds());
+    }
+    let mut area = match &node.kind {
+        NodeKind::Vector(vector) => {
+            let mut area = if vector.fill.is_some() {
+                world.transform_rect_bbox(vector.path.bounding_box())
+            } else {
+                empty_bounds()
+            };
+            if let Some(stroke) = vector.stroke {
+                let style = kurbo::Stroke::new(stroke.width)
+                    .with_caps(match stroke.cap {
+                        LineCap::Butt => kurbo::Cap::Butt,
+                        LineCap::Round => kurbo::Cap::Round,
+                        LineCap::Square => kurbo::Cap::Square,
+                    })
+                    .with_join(match stroke.join {
+                        LineJoin::Miter => kurbo::Join::Miter,
+                        LineJoin::Round => kurbo::Join::Round,
+                        LineJoin::Bevel => kurbo::Join::Bevel,
+                    })
+                    .with_miter_limit(4.0);
+                let outline = kurbo::stroke(
+                    vector.path.elements().iter().copied(),
+                    &style,
+                    &kurbo::StrokeOpts::default(),
+                    0.1,
+                );
+                area = union(area, world.transform_rect_bbox(outline.bounding_box()));
+            }
+            area
+        }
+        _ => node
+            .local_bounds()
+            .map_or_else(empty_bounds, |b| world.transform_rect_bbox(b)),
+    };
+    for &child in doc.children_of(id)? {
+        let child_world = world * doc.get(child)?.common.transform;
+        area = union(area, painted(doc, child, child_world)?);
+    }
+    Ok(area)
+}
+
+/// Put a tree's nodes into `doc` as they are, attached to each other but
+/// not to a parent: for a document being built, not edited, so no
+/// commands. Returns the top node's id.
+fn place(doc: &mut Document, tree: Tree) -> NodeId {
+    let Tree { mut node, children } = tree;
+    if let NodeKind::Group(group) = &mut node.kind {
+        group.children.clear();
+    }
+    node.common.parent = None;
+    let id = doc.insert_detached(node);
+    for (index, child) in children.into_iter().enumerate() {
+        let child = place(doc, child);
+        // A group holds its children: attaching cannot fail.
+        let _ = doc.attach(child, id, index);
+    }
+    id
 }
 
 /// `id` and its descendants, cut loose from the arena: no parent, and a

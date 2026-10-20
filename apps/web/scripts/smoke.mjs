@@ -158,7 +158,7 @@ assert.equal(JSON.parse(pen.overlay()).mode, null);
 
 // Export and save: SVG text for the artwork, and a project file without the
 // detached nodes that undo keeps alive.
-const svg = pen.exportSvg();
+const svg = pen.exportSvg(false);
 assert.match(svg, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="64" height="64"/);
 assert.match(svg, /<path data-name="Path" d="M10,10 L50,10 L50,50 Z" fill="none" stroke="#ff0000" stroke-width="2"\/>/);
 assert.equal(pen.busy(), false);
@@ -336,16 +336,16 @@ assert.equal(inspected.setProperty('{"x": 0}'), false, "nothing to apply it to")
 {
   const exported = new Editor(W, H);
   exported.addRect(0, 0, 10, 10, RED);
-  const image = exported.exportImage(2, false);
+  const image = exported.exportImage(2, false, false);
   const pixels = image.pixels();
   assert.deepEqual([image.width, image.height, pixels.length], [128, 128, 128 * 128 * 4], "twice the artboard");
   assert.ok(pixels instanceof Uint8ClampedArray, "ready for ImageData");
   const at = (x, y) => Array.from(pixels.slice((y * 128 + x) * 4, (y * 128 + x) * 4 + 4));
   assert.deepEqual(at(10, 10), [255, 0, 0, 255], "the rect, at twice its size");
   assert.deepEqual(at(30, 30), [255, 255, 255, 255], "the page");
-  assert.deepEqual(exported.exportImage(1, true).pixels().slice(60 * 4, 60 * 4 + 4), new Uint8ClampedArray(4), "no page");
+  assert.deepEqual(exported.exportImage(1, true, false).pixels().slice(60 * 4, 60 * 4 + 4), new Uint8ClampedArray(4), "no page");
   image.free();
-  assert.throws(() => exported.exportImage(0, false), /cannot be made/);
+  assert.throws(() => exported.exportImage(0, false, false), /cannot be made/);
 }
 
 // Canvas input routed in core: the page reports presses in screen pixels

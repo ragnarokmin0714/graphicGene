@@ -394,6 +394,12 @@ impl Session {
         crate::pdf::to_pdf(&self.document)
     }
 
+    /// The selection as a document of its own, cropped to what it paints,
+    /// for exporting it alone; `None` with nothing selected that paints.
+    pub fn selection_document(&self) -> Result<Option<Document>> {
+        clipboard::extract(&self.document, self.selection.ids())
+    }
+
     /// Run the layout pass and hand over what changed since the last call:
     /// the start of every frame's render.
     pub fn prepare_render(&mut self) -> Result<Changes> {

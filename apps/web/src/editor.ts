@@ -757,22 +757,22 @@ export class EditorHandle {
     this.inner.loadJson(text);
   }
 
-  /** The artwork as SVG text, the size of the artboard; the caller decides where it goes. */
-  /** The artboard as a one-page PDF: vector, text as outlines, for print. */
-  exportPdf(): Uint8Array {
-    return this.inner.exportPdf();
+  /** The artboard as a one-page PDF: vector, text as outlines, for print; with `selection`, the selection alone. */
+  exportPdf(selection = false): Uint8Array {
+    return this.inner.exportPdf(selection);
   }
 
-  exportSvg(): string {
-    return this.inner.exportSvg();
+  /** The artwork as SVG text, the size of the artboard; with `selection`, the selection alone, cropped to it. */
+  exportSvg(selection = false): string {
+    return this.inner.exportSvg(selection);
   }
 
   /**
    * The artboard drawn at `scale` pixels per unit, as straight-alpha RGBA
    * for the page to encode; `transparent` leaves out the page. A copy.
    */
-  exportImage(scale: number, transparent: boolean): ExportedImage {
-    const image = this.inner.exportImage(scale, transparent);
+  exportImage(scale: number, transparent: boolean, selection = false): ExportedImage {
+    const image = this.inner.exportImage(scale, transparent, selection);
     try {
       return {
         width: image.width,

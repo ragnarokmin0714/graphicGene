@@ -24,10 +24,12 @@ type Props = {
   /** Pick a picture file to place in the document. */
   onPlace: () => void;
   onDownload: () => void;
-  onExportSvg: () => void;
-  onExportPdf: () => void;
+  /** With `selection`, the exports are of the selected layers alone, cropped to them. */
+  onExportSvg: (selection: boolean) => void;
+  onExportPdf: (selection: boolean) => void;
   /** `scale` pixels per document unit; `transparent` leaves out the white page. */
-  onExportPng: (scale: number, transparent: boolean) => void;
+  onExportPng: (scale: number, transparent: boolean, selection: boolean) => void;
+  hasSelection: boolean;
   keymap: Keymap;
   onKeymap: (keymap: Keymap) => void;
 };
@@ -43,11 +45,15 @@ export function Header({
   onExportSvg,
   onExportPdf,
   onExportPng,
+  hasSelection,
   keymap,
   onKeymap,
 }: Props) {
   // A per-viewer choice, like the theme: not part of the document.
   const [transparent, setTransparent] = useState(false);
+  const [selectionOnly, setSelectionOnly] = useState(false);
+  // Only while there is a selection; the tick waits for the next one.
+  const selection = selectionOnly && hasSelection;
   return (
     <header className="bg-card h-bar flex shrink-0 items-center gap-1 border-b px-3">
       <Logo className="size-5" />
@@ -87,19 +93,19 @@ export function Header({
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="min-w-52">
-            <DropdownMenuItem onSelect={onExportSvg}>
+            <DropdownMenuItem onSelect={() => onExportSvg(selection)}>
               SVG
               <DropdownMenuShortcut>
                 {MOD} {SHIFT} E
               </DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onExportPdf}>
+            <DropdownMenuItem onSelect={() => onExportPdf(selection)}>
               PDF
               <DropdownMenuShortcut>for print</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {PNG_SCALES.map((scale) => (
-              <DropdownMenuItem key={scale} onSelect={() => onExportPng(scale, transparent)}>
+              <DropdownMenuItem key={scale} onSelect={() => onExportPng(scale, transparent, selection)}>
                 PNG
                 <DropdownMenuShortcut>{scale}×</DropdownMenuShortcut>
               </DropdownMenuItem>
@@ -111,6 +117,15 @@ export function Header({
               onSelect={(event) => event.preventDefault()}
             >
               Transparent background
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              checked={selection}
+              disabled={!hasSelection}
+              onCheckedChange={(checked) => setSelectionOnly(checked === true)}
+              onSelect={(event) => event.preventDefault()}
+            >
+              Selection only
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>

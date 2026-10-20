@@ -21,9 +21,12 @@
 //! says where; the page reads those parts in place from wasm memory through
 //! `pixelsPtr`.
 
+use std::borrow::Cow;
+
 use graphicgene_core::align::{Align, Distribute};
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::command::Command;
+use graphicgene_core::doc::Document;
 use graphicgene_core::geom::{Affine, BezPath, Ellipse, Point, Rect, Shape, Size, Vec2};
 use graphicgene_core::gesture::{GradientEnd, Modifiers, ShapeKind, TransformKind};
 use graphicgene_core::guides::GuideAxis;
@@ -362,29 +365,51 @@ impl Editor {
         self.sync_pixmap()
     }
 
-    /// The artwork as SVG, the size of the artboard.
+    /// The artwork as SVG, the size of the artboard — or, with
+    /// `selection`, of the selection alone, cropped to it.
     #[wasm_bindgen(js_name = exportSvg)]
-    pub fn export_svg(&self) -> Result<String, JsError> {
-        self.session.export_svg().map_err(to_js)
+    pub fn export_svg(&self, selection: bool) -> Result<String, JsError> {
+        graphicgene_core::svg::to_svg(&*self.exported(selection)?).map_err(to_js)
     }
 
-    /// The artboard as a one-page PDF, for print.
+    /// The artboard as a one-page PDF, for print; with `selection`, the
+    /// selection alone on a page its size.
     #[wasm_bindgen(js_name = exportPdf)]
-    pub fn export_pdf(&mut self) -> Result<Vec<u8>, JsError> {
+    pub fn export_pdf(&mut self, selection: bool) -> Result<Vec<u8>, JsError> {
         // Text goes out as outlines: lay out what has not been yet.
         self.session.layout().map_err(to_js)?;
-        self.session.export_pdf().map_err(to_js)
+        graphicgene_core::pdf::to_pdf(&*self.exported(selection)?).map_err(to_js)
     }
 
     /// The artboard drawn at `scale` pixels per document unit, for the page
     /// to encode — the browser's PNG encoder is free, one in the wasm is
-    /// not. With `transparent`, without the white page. An export is not a
-    /// frame, so its pixels cross the boundary as a copy.
+    /// not. With `transparent`, without the white page; with `selection`,
+    /// the selection alone, cropped to it. An export is not a frame, so its
+    /// pixels cross the boundary as a copy.
     #[wasm_bindgen(js_name = exportImage)]
-    pub fn export_image(&self, scale: f64, transparent: bool) -> Result<ExportedImage, JsError> {
-        let image = graphicgene_render::export::image(self.session.document(), scale, transparent)
-            .map_err(|e| JsError::new(&e.to_string()))?;
+    pub fn export_image(
+        &self,
+        scale: f64,
+        transparent: bool,
+        selection: bool,
+    ) -> Result<ExportedImage, JsError> {
+        let image =
+            graphicgene_render::export::image(&*self.exported(selection)?, scale, transparent)
+                .map_err(|e| JsError::new(&e.to_string()))?;
         Ok(ExportedImage(image))
+    }
+
+    /// What an export draws: the document, or its selection as a document
+    /// of its own (`Session::selection_document`).
+    fn exported(&self, selection: bool) -> Result<Cow<'_, Document>, JsError> {
+        if !selection {
+            return Ok(Cow::Borrowed(self.session.document()));
+        }
+        self.session
+            .selection_document()
+            .map_err(to_js)?
+            .map(Cow::Owned)
+            .ok_or_else(|| JsError::new("nothing selected paints anything to export"))
     }
 
     // ---- Pixels ------------------------------------------------------------------

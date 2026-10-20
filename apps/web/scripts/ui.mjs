@@ -1316,6 +1316,23 @@ try {
   const pdfText = new TextDecoder("latin1").decode(await pdf.arrayBuffer());
   check(pdfText.startsWith("%PDF-1.4") && pdfText.includes("/MediaBox [0 0 800 600]"), "a page the artboard's size");
 
+  // The selection alone: a tick in the same menu.
+  await clickRow(layerRows()[0].textContent);
+  const trigger = [...document.querySelectorAll("header button")].find((b) => b.textContent === "Export");
+  await fire(trigger, new window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 5 }));
+  const tick = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((i) => i.textContent === "Selection only");
+  check(tick && tick.getAttribute("aria-disabled") !== "true", "with a layer selected, Selection only can be ticked");
+  await press(tick);
+  await press([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.startsWith("SVG")));
+  const part = downloads.at(-1);
+  const partSvg = new window.DOMParser().parseFromString(await part.text(), "image/svg+xml");
+  check(part.filename === "graphicgene-selection.svg", `which exports it alone (${part.filename})`);
+  check(partSvg.querySelectorAll("path, rect").length >= 1 && partSvg.documentElement.getAttribute("width") !== "800", "cropped to it");
+  await key("Escape");
+  await key("Escape");
+  await exportAs("SVG");
+  check(downloads.at(-1).filename === "graphicgene.svg", "with nothing selected, the whole artboard again");
+
   await exportAs("PNG2×");
   await wait(20);
   const png = downloads.at(-1);
