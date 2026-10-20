@@ -405,7 +405,14 @@ Version 2 (v0.3) added text nodes; a build reads every version up to its own,
 so a v0.2 build refuses a file with text by its version, not by failing on
 the text. Version 3 (v0.5) added stroke caps, joins and dashes, written only
 when not the default, and gradient fills; a solid fill is still the bare
-colour, so a version 2 file reads as plain strokes and solid fills.
+colour, so a version 2 file reads as plain strokes and solid fills. Version 4 (v0.6)
+adds shape recipes (`shape.rs`): a rectangle's corner radii, a polygon's
+sides, a star's points, kept beside the path they made. The path is still
+written and is what is drawn; changing a recipe remakes it (`SetShape`), and
+editing points by hand drops the recipe (`SetPath`; undo restores it). An
+older build refuses a 4 rather than edit the path and leave a recipe that no
+longer describes it. A plain path that is an axis-aligned rectangle is read
+as one (`Primitive::infer`), so older rectangles take corner radii too.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,
@@ -428,7 +435,8 @@ demands them, not in advance.
 The core modules in the order data flows: `doc` (arena + change log),
 `command` (journal), `session` (the rules), then what the session drives —
 `selection`, `hit`, `gesture`, `anchors`, `pen`, `path_edit`, `properties`,
-`layers`, `align`, `snap`, `appearance`, `clipboard` — then `fonts` and `text`, and the outputs: `layout`,
+`layers`, `align`, `snap`, `appearance`, `clipboard`, `shape` (recipes),
+`pencil` (smoothing) — then `fonts` and `text`, and the outputs: `layout`,
 `svg`, `project`. `testing` (behind a feature, for tests only) builds a font
 in code.
 

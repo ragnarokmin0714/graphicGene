@@ -18,6 +18,7 @@ use crate::error::Result;
 use crate::geom::Affine;
 use crate::node::{BlendMode, LineCap, LineJoin, NodeId, NodeKind};
 use crate::paint::{GradientKind, Paint};
+use crate::shape::Primitive;
 
 /// The document as an SVG file the size of its artboard.
 pub fn to_svg(doc: &Document) -> Result<String> {
@@ -132,6 +133,28 @@ fn write_node(
                         number(dash.gap)
                     );
                 }
+            }
+            // A rectangle whose corners agree is written as one, so other
+            // programs can still change its radius.
+            if let Some(Primitive::Rect { rect, radii }) = vector.primitive.as_deref()
+                && radii.iter().all(|r| *r == radii[0])
+            {
+                let most = rect.width().min(rect.height()) / 2.0;
+                let r = radii[0].clamp(0.0, most);
+                let corner = if r > 0.0 {
+                    format!(r#" rx="{}""#, number(r))
+                } else {
+                    String::new()
+                };
+                let _ = writeln!(
+                    out,
+                    r#"{indent}<rect{attrs} x="{}" y="{}" width="{}" height="{}"{corner}{paint}/>"#,
+                    number(rect.x0),
+                    number(rect.y0),
+                    number(rect.width()),
+                    number(rect.height()),
+                );
+                return Ok(());
             }
             let _ = writeln!(out, r#"{indent}<path{attrs} d="{d}"{paint}/>"#);
         }

@@ -61,6 +61,13 @@ export type Properties = {
   /** Dash length and gap; 0 for a solid line. */
   strokeDash?: number | Mixed;
   strokeGap?: number | Mixed;
+  /** Rectangles' corner radii: top-left, top-right, bottom-right, bottom-left. Left out without a rectangle. */
+  corners?: readonly (number | Mixed)[];
+  /** Polygons' sides; left out without a polygon. */
+  sides?: number | Mixed;
+  /** Stars' points and inner radius (0–1); left out without a star. */
+  starPoints?: number | Mixed;
+  starInner?: number | Mixed;
   /** What the selected text shares; left out when no text is selected. */
   text?: {
     family: string | Mixed;
@@ -107,7 +114,13 @@ export type PropertyChange =
   | { fontSize: number }
   /** A multiple of the font size. */
   | { lineHeight: number }
-  | { textAlign: TextAlign };
+  | { textAlign: TextAlign }
+  /** All four corners, or one by index: top-left, top-right, bottom-right, bottom-left. */
+  | { cornerRadius: number | { corner: number; radius: number } }
+  | { sides: number }
+  | { starPoints: number }
+  /** 0–1 of the outer radius. */
+  | { starInner: number };
 
 /** A point in screen pixels: CSS pixels from the viewport's top-left corner. */
 export type Point = readonly [number, number];
@@ -189,7 +202,19 @@ export type Overlay = {
 };
 
 /** What the pointer does on the canvas. Session state, kept in the core. */
-export type Tool = "select" | "direct" | "rect" | "ellipse" | "pen" | "text" | "eyedropper" | "hand";
+export type Tool =
+  | "select"
+  | "direct"
+  | "rect"
+  | "ellipse"
+  | "polygon"
+  | "star"
+  | "line"
+  | "pen"
+  | "pencil"
+  | "text"
+  | "eyedropper"
+  | "hand";
 
 /** Modifier keys held during a press or a move. `ctrl` is Ctrl or ⌘: it turns snapping off while held. */
 export type Keys = { shift: boolean; alt: boolean; ctrl?: boolean };

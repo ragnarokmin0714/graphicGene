@@ -683,7 +683,9 @@ impl Editor {
     /// offset}]}`. `fill` and `stroke` are left out when only groups are selected,
     /// the stroke's width and style when nothing is stroked. Caps are
     /// "butt", "round" or "square", joins "miter", "round" or "bevel"; a
-    /// dash and gap of 0 mean a solid line.
+    /// dash and gap of 0 mean a solid line. Shapes that keep a recipe add
+    /// `corners` (four radii: top-left, top-right, bottom-right,
+    /// bottom-left), `sides`, `starPoints` and `starInner` (0–1).
     pub fn properties(&mut self) -> Result<String, JsError> {
         self.session.layout().map_err(to_js)?;
         let value = match self.session.properties().map_err(to_js)? {
@@ -700,7 +702,9 @@ impl Editor {
     /// `fillStopColor` (`{index, color}`), `fillStopOffset` (`{index,
     /// offset}`), `fillAngle`, `addFillStop` (any value), `removeFillStop`
     /// (an index), `stroke` (`null`, or `{color, width}`), `strokeColor`,
-    /// `strokeWidth`, `strokeCap`, `strokeJoin`, `strokeDash` or `strokeGap`.
+    /// `strokeWidth`, `strokeCap`, `strokeJoin`, `strokeDash`, `strokeGap`,
+    /// `cornerRadius` (a radius for all four, or `{corner, radius}`),
+    /// `sides`, `starPoints` or `starInner`.
     /// False when there is nothing it could apply to.
     #[wasm_bindgen(js_name = previewProperty)]
     pub fn preview_property(&mut self, change: &str) -> Result<bool, JsError> {
@@ -808,8 +812,8 @@ impl Editor {
     // decides what a press starts, for the tool in hand. `hit` and `pick`
     // are the screen distances that count as on a shape and on a point.
 
-    /// "select", "direct", "rect", "ellipse", "pen", "text", "eyedropper"
-    /// or "hand".
+    /// "select", "direct", "rect", "ellipse", "polygon", "star", "line",
+    /// "pen", "pencil", "text", "eyedropper" or "hand".
     #[wasm_bindgen(getter)]
     pub fn tool(&self) -> String {
         match self.session.tool() {
@@ -817,7 +821,11 @@ impl Editor {
             Tool::Direct => "direct",
             Tool::Rect => "rect",
             Tool::Ellipse => "ellipse",
+            Tool::Polygon => "polygon",
+            Tool::Star => "star",
+            Tool::Line => "line",
             Tool::Pen => "pen",
+            Tool::Pencil => "pencil",
             Tool::Text => "text",
             Tool::Eyedropper => "eyedropper",
             Tool::Hand => "hand",
@@ -833,13 +841,18 @@ impl Editor {
             "direct" => Tool::Direct,
             "rect" => Tool::Rect,
             "ellipse" => Tool::Ellipse,
+            "polygon" => Tool::Polygon,
+            "star" => Tool::Star,
+            "line" => Tool::Line,
             "pen" => Tool::Pen,
+            "pencil" => Tool::Pencil,
             "text" => Tool::Text,
             "eyedropper" => Tool::Eyedropper,
             "hand" => Tool::Hand,
             _ => {
                 return Err(JsError::new(
-                    "tool is select, direct, rect, ellipse, pen, text, eyedropper or hand",
+                    "tool is select, direct, rect, ellipse, polygon, star, line, pen, pencil, \
+                     text, eyedropper or hand",
                 ));
             }
         };
@@ -1365,6 +1378,18 @@ fn properties_json(p: &Properties) -> Value {
     if let Some(gap) = p.stroke_gap {
         out["strokeGap"] = shared(gap, |g| json!(g));
     }
+    if let Some(corners) = p.corners {
+        out["corners"] = json!(corners.map(|c| shared(c, |r| json!(r))));
+    }
+    if let Some(sides) = p.sides {
+        out["sides"] = shared(sides, |n| json!(n));
+    }
+    if let Some(points) = p.star_points {
+        out["starPoints"] = shared(points, |n| json!(n));
+    }
+    if let Some(inner) = p.star_inner {
+        out["starInner"] = shared(inner, |n| json!(n));
+    }
     if let Some(text) = &p.text {
         out["text"] = json!({
             "family": shared(text.family.clone(), |f| json!(f)),
@@ -1462,8 +1487,38 @@ fn parse_property(change: &str) -> Result<Property, JsError> {
             Some("right") => TextAlign::Right,
             _ => return Err(invalid("expected left, center or right")),
         }),
+        "cornerRadius" => match value.as_f64() {
+            Some(radius) => Property::CornerRadius {
+                corner: None,
+                radius,
+            },
+            None => Property::CornerRadius {
+                corner: Some(
+                    value["corner"]
+                        .as_u64()
+                        .filter(|c| *c < 4)
+                        .ok_or_else(|| invalid("expected a corner 0 to 3"))?
+                        as usize,
+                ),
+                radius: value["radius"]
+                    .as_f64()
+                    .ok_or_else(|| invalid("expected a radius"))?,
+            },
+        },
+        "sides" => Property::Sides(count(number()?)),
+        "starPoints" => Property::StarPoints(count(number()?)),
+        "starInner" => Property::StarInner(number()?),
         _ => return Err(invalid(&format!("unknown property {key}"))),
     })
+}
+
+/// A whole number of sides or points from a typed value.
+fn count(n: f64) -> u32 {
+    if n.is_finite() {
+        n.round().clamp(0.0, f64::from(u32::MAX)) as u32
+    } else {
+        0
+    }
 }
 
 /// A fill for the page: a solid colour as `[r, g, b, a]`, as fills always

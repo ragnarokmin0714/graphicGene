@@ -96,9 +96,9 @@ what it needs and what it builds on; none is started.
 
 | Item | What it needs |
 |---|---|
-| Rounded corners | A corner radius on rectangles — one for all four, or each — kept as a parameter, not baked into the path, so it stays editable; SVG writes `rx` when all four agree. Needs the vector node to remember it was a rectangle. |
-| Polygon, star and line tools | More `ShapeKind`s: sides for a polygon, points and inner radius for a star, a straight line with `Shift` at 45°. Same drag-to-draw gesture as rectangle and ellipse. |
-| Pencil | Freehand drawing smoothed into a few curves (fit cubic beziers to the points), giving an ordinary editable path. |
+| ~~Rounded corners~~ | **Done 2026-10-20.** `VectorNode::primitive` keeps the recipe (`shape.rs`) beside the path; the panel's Shape section sets one radius or each corner's, remaking the path (`SetShape`), and SVG writes `<rect rx>` when all four agree. Hand-editing points drops the recipe. Project format 4. Radii are in the node's own units, so scaling a rectangle by its handles scales its corners too. |
+| ~~Polygon, star and line tools~~ | **Done 2026-10-20.** `ShapeKind::{Polygon, Star, Line}`: polygons and stars keep sides, points and inner radius as recipes; a line is stroked, `Shift` keeps it to 45°, `Alt` draws it from the centre. `\` picks the line; polygon and star have no letter, as in Illustrator. |
+| ~~Pencil~~ | **Done 2026-10-20.** `N`. The track is thinned by Ramer–Douglas–Peucker and joined by Catmull–Rom curves (`pencil.rs`) into an ordinary path of cubics; a click draws nothing, and the pencil stays in hand. |
 
 **Files and other programs**
 

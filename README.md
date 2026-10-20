@@ -30,7 +30,9 @@ them.
 
 | | |
 |---|---|
-| `V` `A` `R` `O` `P` `T` `I` `H` | Select, Direct select, Rectangle, Ellipse, Pen, Text, Eyedropper, Hand — `M` and `L` work for Rectangle and Ellipse too. Single keys work with Chinese input switched on |
+| `V` `A` `R` `O` `\` `P` `N` `T` `I` `H` | Select, Direct select, Rectangle, Ellipse, Line, Pen, Pencil, Text, Eyedropper, Hand — `M` and `L` work for Rectangle and Ellipse too; Polygon and Star are in the dock. Single keys work with Chinese input switched on |
+| Shape panel | A rectangle's corner radius — one for all four, or each on its own — a polygon's sides, a star's points and inner radius; they stay editable until the shape's points are edited by hand |
+| Pencil | Drag to draw freehand; the line is smoothed into a few curves on release, and the pencil stays in hand for the next stroke |
 | Shortcuts | graphicgene's own, close to Figma's, or Illustrator's — pick in the menu behind the theme button. They differ only where noted below |
 | Text | Click to type; double-click text or press `Enter` to edit it; `Esc` or a click away to finish. Fonts load as the text needs them |
 | Drag with a shape tool | Draw it — `Shift` for equal sides, `Alt` from the centre |

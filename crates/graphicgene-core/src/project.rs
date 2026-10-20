@@ -22,7 +22,11 @@ use crate::error::{CoreError, Result};
 ///   solid fill is written as the bare colour every version wrote, so a 2
 ///   reads as a 3. An older build refuses a 3 rather than misdrawing a
 ///   gradient or a dash and dropping it on the next save.
-pub const FORMAT_VERSION: u32 = 3;
+/// - 4: shapes keep their recipe beside their path — a rectangle's corner
+///   radii, a polygon's sides, a star's points (v0.6). The path is still
+///   written, so it draws the same; an older build refuses a 4 rather than
+///   edit the path and leave a recipe that no longer describes it.
+pub const FORMAT_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {

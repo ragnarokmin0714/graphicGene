@@ -17,15 +17,22 @@ use crate::geom::{
     Affine, BezPath, Ellipse, Point, Rect, Shape, Vec2, empty_bounds, is_empty_bounds, union,
 };
 use crate::hit;
-use crate::node::{Node, NodeId, NodeKind};
+use crate::node::{Node, NodeId, NodeKind, Stroke};
 use crate::paint::Paint;
 use crate::selection::Selection;
+use crate::shape::Primitive;
 use crate::snap::{Guide, Snapper};
 
 /// A drag shorter than this, in document units, counts as a click. Clicking
 /// with a shape tool places a default-sized shape instead of a sliver.
 const CLICK_SLOP: f64 = 2.0;
 const DEFAULT_SHAPE_SIZE: f64 = 100.0;
+/// Lines and pencil strokes are drawn this wide, in document units — as
+/// the pen's are.
+pub const LINE_WIDTH: f64 = 2.0;
+/// A pencil stroke keeps a pointer position only this far from the last
+/// one kept, in multiples of the pick distance: the rest is jitter.
+const PENCIL_STEP: f64 = 0.25;
 /// Shift-rotate snaps the frame's absolute angle to multiples of this.
 const ROTATE_SNAP: f64 = std::f64::consts::PI / 12.0;
 /// Scale factors are kept away from zero so every transform stays invertible;
@@ -188,6 +195,10 @@ impl Repeat {
 pub enum ShapeKind {
     Rect,
     Ellipse,
+    Polygon,
+    Star,
+    /// A straight line, stroked rather than filled.
+    Line,
 }
 
 impl ShapeKind {
@@ -195,14 +206,47 @@ impl ShapeKind {
         match self {
             ShapeKind::Rect => "Rectangle",
             ShapeKind::Ellipse => "Ellipse",
+            ShapeKind::Polygon => "Polygon",
+            ShapeKind::Star => "Star",
+            ShapeKind::Line => "Line",
         }
     }
 
-    fn path(self, rect: Rect) -> BezPath {
+    /// The recipe a shape drawn into `rect` keeps, if it keeps one.
+    fn primitive(self, rect: Rect) -> Option<Primitive> {
         match self {
-            ShapeKind::Rect => rect.to_path(0.1),
-            ShapeKind::Ellipse => Ellipse::from_rect(rect).to_path(0.1),
+            ShapeKind::Rect => Some(Primitive::rect(rect)),
+            ShapeKind::Polygon => Some(Primitive::polygon(rect)),
+            ShapeKind::Star => Some(Primitive::star(rect)),
+            ShapeKind::Ellipse | ShapeKind::Line => None,
         }
+    }
+
+    /// The path drawn between the press and the pointer: across `rect`, or
+    /// for a line from `from` to `to`.
+    fn path(self, rect: Rect, from: Point, to: Point) -> BezPath {
+        match self {
+            ShapeKind::Ellipse => Ellipse::from_rect(rect).to_path(0.1),
+            ShapeKind::Line => {
+                let mut path = BezPath::new();
+                path.move_to(from);
+                path.line_to(to);
+                path
+            }
+            _ => self.primitive(rect).map(|p| p.path()).unwrap_or_default(),
+        }
+    }
+
+    /// Write what is drawn so far into `id`.
+    fn write(
+        self,
+        doc: &mut Document,
+        id: NodeId,
+        rect: Rect,
+        from: Point,
+        to: Point,
+    ) -> Result<()> {
+        doc.write_shape(id, self.path(rect, from, to), self.primitive(rect))
     }
 }
 
@@ -240,6 +284,13 @@ enum Kind {
     },
     Marquee {
         additive: bool,
+    },
+    /// A pencil stroke: the pointer's track, smoothed on release.
+    Pencil {
+        id: NodeId,
+        track: Vec<Point>,
+        /// The last pick distance, which the smoothing follows.
+        tolerance: f64,
     },
 }
 
@@ -348,8 +399,15 @@ impl Gesture {
         };
         let root = doc.root();
         let index = doc.children_of(root)?.len();
-        let path = shape.path(Rect::from_points(start, start));
-        let id = doc.insert_detached(Node::vector(shape.name(), path, Some(fill)));
+        let mut node = Node::vector(shape.name(), BezPath::new(), Some(fill));
+        if shape == ShapeKind::Line
+            && let NodeKind::Vector(vector) = &mut node.kind
+        {
+            vector.fill = None;
+            vector.stroke = Some(Stroke::solid(fill, LINE_WIDTH));
+        }
+        let id = doc.insert_detached(node);
+        shape.write(doc, id, Rect::from_points(start, start), start, start)?;
         doc.attach(id, root, index)?;
         let base = selection.ids().to_vec();
         selection.set([id]);
@@ -393,6 +451,37 @@ impl Gesture {
             base: vec![id],
             guides: [None; 2],
         }))
+    }
+
+    /// Start a pencil stroke in `color`. Like a new shape, the node renders
+    /// while it is drawn and reaches the journal only on release.
+    pub fn pencil(
+        doc: &mut Document,
+        selection: &mut Selection,
+        color: LinearRgba,
+        start: Point,
+    ) -> Result<Gesture> {
+        let root = doc.root();
+        let index = doc.children_of(root)?.len();
+        let mut node = Node::vector("Pencil", BezPath::new(), None);
+        if let NodeKind::Vector(vector) = &mut node.kind {
+            vector.stroke = Some(Stroke::solid(color, LINE_WIDTH));
+            vector.path.move_to(start);
+        }
+        let id = doc.insert_detached(node);
+        doc.attach(id, root, index)?;
+        let base = selection.ids().to_vec();
+        Ok(Gesture {
+            kind: Kind::Pencil {
+                id,
+                track: vec![start],
+                tolerance: 1.0,
+            },
+            start,
+            current: start,
+            base,
+            guides: [None; 2],
+        })
     }
 
     /// Start a marquee. With `additive`, what it sweeps is added to the
@@ -522,7 +611,33 @@ impl Gesture {
                     self.guides = snapped.guides;
                 }
                 let rect = drawn_rect(self.start, point, modifiers);
-                doc.write_path(*id, shape.path(rect))?;
+                let to = if *shape == ShapeKind::Line {
+                    line_end(self.start, point, modifiers)
+                } else {
+                    point
+                };
+                let from = if *shape == ShapeKind::Line && modifiers.alt {
+                    self.start - (to - self.start)
+                } else {
+                    self.start
+                };
+                shape.write(doc, *id, rect, from, to)?;
+            }
+            Kind::Pencil {
+                id,
+                track,
+                tolerance: last,
+            } => {
+                *last = tolerance;
+                let far = track
+                    .last()
+                    .is_none_or(|&p| (point - p).hypot() >= tolerance * PENCIL_STEP);
+                if far {
+                    track.push(point);
+                    if let NodeKind::Vector(vector) = &mut doc.get_mut(*id)?.kind {
+                        vector.path.line_to(point);
+                    }
+                }
             }
             Kind::Marquee { additive } => {
                 let hits = hit::nodes_in_rect(doc, Rect::from_points(self.start, point))?;
@@ -569,7 +684,9 @@ impl Gesture {
             Kind::Create { shape, id, .. } => {
                 if !dragged {
                     let size = (DEFAULT_SHAPE_SIZE, DEFAULT_SHAPE_SIZE);
-                    doc.write_path(id, shape.path(Rect::from_origin_size(self.start, size)))?;
+                    let rect = Rect::from_origin_size(self.start, size);
+                    let end = self.start + Vec2::new(DEFAULT_SHAPE_SIZE, 0.0);
+                    shape.write(doc, id, rect, self.start, end)?;
                 }
                 // Re-attach through the journal: undo then detaches the node
                 // and redo re-attaches the same id, path and all.
@@ -588,6 +705,22 @@ impl Gesture {
                 }
                 Ok(None)
             }
+            Kind::Pencil {
+                id,
+                track,
+                tolerance,
+            } => {
+                let (parent, index) = doc.detach(id)?;
+                // A click, or a scribble on one spot, draws nothing.
+                let Some(path) = crate::pencil::smooth(&track, tolerance / 2.0) else {
+                    selection.set(self.base);
+                    return Ok(None);
+                };
+                doc.write_path(id, path)?;
+                journal.execute(doc, Command::Attach { id, parent, index })?;
+                selection.set([id]);
+                Ok(Some(id))
+            }
             Kind::Marquee { .. } => Ok(None),
         }
     }
@@ -601,7 +734,7 @@ impl Gesture {
                     doc.get_mut(original.id)?.common.transform = original.local;
                 }
             }
-            Kind::Create { id, .. } => {
+            Kind::Create { id, .. } | Kind::Pencil { id, .. } => {
                 // Left detached in the arena; save purges unreachable nodes.
                 doc.detach(id)?;
             }
@@ -711,7 +844,7 @@ impl Gesture {
                 TransformKind::Scale { .. } => "scale",
                 TransformKind::Rotate => "rotate",
             },
-            Kind::Create { .. } => "create",
+            Kind::Create { .. } | Kind::Pencil { .. } => "create",
             Kind::Marquee { .. } => "marquee",
             Kind::Gradient { .. } => "gradient",
         }
@@ -851,6 +984,18 @@ fn transform_delta(
             Affine::rotate_about(angle, center)
         }
     }
+}
+
+/// Where a line drawn from `start` ends: at the pointer, or with Shift
+/// the nearest step of 45° at the same length.
+fn line_end(start: Point, point: Point, modifiers: Modifiers) -> Point {
+    if !modifiers.shift {
+        return point;
+    }
+    let d = point - start;
+    let step = std::f64::consts::FRAC_PI_4;
+    let angle = (d.atan2() / step).round() * step;
+    start + Vec2::from_angle(angle) * d.hypot()
 }
 
 /// The rectangle a shape tool draws between the press and the pointer.

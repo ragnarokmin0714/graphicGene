@@ -26,10 +26,12 @@ pub mod node;
 pub mod paint;
 pub mod path_edit;
 pub mod pen;
+pub mod pencil;
 pub mod project;
 pub mod properties;
 pub mod selection;
 pub mod session;
+pub mod shape;
 pub mod snap;
 pub mod svg;
 #[cfg(feature = "testing")]

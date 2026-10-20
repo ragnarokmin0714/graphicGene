@@ -252,7 +252,7 @@ fn stroke_styles_round_trip_and_plain_strokes_are_written_as_before() {
     // A plain stroke is written exactly as a version 2 file had it, so
     // version 2 files read as plain strokes.
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(value["version"], 3);
+    assert_eq!(value["version"], graphicgene_core::project::FORMAT_VERSION);
     let plain_json = value.to_string();
     assert!(plain_json.contains(r#""stroke":{"color":"#));
     assert_eq!(

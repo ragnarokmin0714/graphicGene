@@ -612,6 +612,19 @@ impl Session {
         Ok(())
     }
 
+    /// Start a pencil stroke in `color`.
+    pub fn begin_pencil(&mut self, color: LinearRgba, point: Point) -> Result<()> {
+        self.cancel_gesture()?;
+        self.cancel_property()?;
+        self.gesture = Some(Gesture::pencil(
+            &mut self.document,
+            &mut self.selection,
+            color,
+            point,
+        )?);
+        Ok(())
+    }
+
     pub fn begin_marquee(&mut self, point: Point, additive: bool) -> Result<()> {
         self.cancel_gesture()?;
         self.cancel_property()?;

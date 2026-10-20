@@ -18,6 +18,7 @@ use crate::error::{CoreError, Result};
 use crate::geom::{Affine, BezPath};
 use crate::node::{Node, NodeId, NodeKind, Stroke};
 use crate::paint::Paint;
+use crate::shape::Primitive;
 use crate::text::TextStyle;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,9 +65,17 @@ pub enum Command {
         id: NodeId,
         stroke: Option<Stroke>,
     },
+    /// A new path, made by hand: it is no longer what any recipe made, so
+    /// the shape's recipe goes (undo puts both back).
     SetPath {
         id: NodeId,
         path: BezPath,
+    },
+    /// A shape's path and the recipe it was made from, together.
+    SetShape {
+        id: NodeId,
+        path: BezPath,
+        primitive: Option<Box<Primitive>>,
     },
     SetText {
         id: NodeId,
@@ -192,13 +201,37 @@ impl Command {
                 match &mut node.kind {
                     NodeKind::Vector(v) => {
                         let previous = std::mem::replace(&mut v.path, path.clone());
-                        Ok(Command::SetPath {
-                            id: *id,
-                            path: previous,
+                        Ok(match v.primitive.take() {
+                            Some(primitive) => Command::SetShape {
+                                id: *id,
+                                path: previous,
+                                primitive: Some(primitive),
+                            },
+                            None => Command::SetPath {
+                                id: *id,
+                                path: previous,
+                            },
                         })
                     }
                     NodeKind::Group(_) | NodeKind::Text(_) => Err(CoreError::NotAVector(*id)),
                 }
+            }
+
+            Command::SetShape {
+                id,
+                path,
+                primitive,
+            } => {
+                let NodeKind::Vector(v) = &mut doc.get_mut(*id)?.kind else {
+                    return Err(CoreError::NotAVector(*id));
+                };
+                let previous_path = std::mem::replace(&mut v.path, path.clone());
+                let previous = std::mem::replace(&mut v.primitive, primitive.clone());
+                Ok(Command::SetShape {
+                    id: *id,
+                    path: previous_path,
+                    primitive: previous,
+                })
             }
 
             Command::SetText { id, content } => {
@@ -260,6 +293,7 @@ impl Command {
             | Command::SetFill { id, .. }
             | Command::SetStroke { id, .. }
             | Command::SetPath { id, .. }
+            | Command::SetShape { id, .. }
             | Command::SetText { id, .. }
             | Command::SetTextStyle { id, .. } => Some(*id),
             Command::Batch(commands) => commands.first().and_then(Command::target),

@@ -10,6 +10,7 @@ use slotmap::new_key_type;
 use crate::color::LinearRgba;
 use crate::geom::{Affine, BezPath, Bounds, Shape};
 use crate::paint::Paint;
+use crate::shape::Primitive;
 use crate::text::TextNode;
 
 new_key_type! {
@@ -132,6 +133,10 @@ pub struct VectorNode {
     pub path: BezPath,
     pub fill: Option<Paint>,
     pub stroke: Option<Stroke>,
+    /// What the path was made from, while it still is that: a rectangle
+    /// with its corner radii, a polygon, a star. `None` for a plain path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primitive: Option<Box<Primitive>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -179,6 +184,7 @@ impl Node {
                 path,
                 fill: fill.map(Paint::Solid),
                 stroke: None,
+                primitive: None,
             }),
         }
     }

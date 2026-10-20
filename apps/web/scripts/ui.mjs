@@ -1145,6 +1145,37 @@ try {
   await key("0", { ctrlKey: true });
   check(zoomed() === "100%", "where Ctrl+0 is 100% again");
 
+  section("Shapes");
+  const layersBeforeShapes = layerCount();
+  await press(button("Polygon"));
+  check(pressed("Polygon") === "true", "the dock picks the polygon tool");
+  await drag([480, 380], [580, 470]);
+  check(value("Sides") === "6", `a polygon is drawn with six sides (${value("Sides")})`);
+  await typeInto("Sides", "3");
+  check(value("Sides") === "3", "and takes another number of sides");
+  await key("r");
+  await drag([600, 380], [700, 440]);
+  check(value("Corner radius") === "0" && !field("Sides"), "a rectangle offers a corner radius instead");
+  await typeInto("Corner radius", "12");
+  check(value("Corner radius") === "12", "which rounds all four corners");
+  await press(button("Each corner its own radius"));
+  check(
+    value("Top-left radius") === "12" && value("Bottom-left radius") === "12" && !field("Corner radius"),
+    "or shows them one by one",
+  );
+  await press(button("One radius for all corners"));
+  await key("\\", { code: "Backslash" });
+  check(pressed("Line") === "true", "\\ picks the line tool");
+  await key("n");
+  check(pressed("Pencil") === "true", "N picks the pencil");
+  await drag([100, 470], [300, 520], {}, 20);
+  check(layerCount() === layersBeforeShapes + 3, "a pencil stroke adds a layer");
+  check(pressed("Pencil") === "true", "and the pencil stays in hand");
+  await checkScreen("with a polygon, a rounded rectangle and a pencil line");
+  await key("v");
+  for (let i = 0; i < 5; i++) await key("z", { ctrlKey: true });
+  check(layerCount() === layersBeforeShapes, "five undo steps take it all back");
+
   section("Files");
   // Radix opens a menu on pointerdown, not on click.
   const exportAs = async (label) => {
@@ -1158,7 +1189,10 @@ try {
   check(svg.filename === "graphicgene.svg" && svg.type === "image/svg+xml", "Export → SVG downloads graphicgene.svg");
   const parsed = new window.DOMParser().parseFromString(await svg.text(), "image/svg+xml");
   check(!parsed.querySelector("parsererror"), "which is well-formed");
-  check(parsed.querySelectorAll("path").length === layerCount(), "with one <path> per layer");
+  check(
+    parsed.querySelectorAll("path, rect").length === layerCount(),
+    "with one <path> per layer, or <rect> for a rectangle",
+  );
   check(parsed.documentElement.getAttribute("width") === "800", "and the artboard's size");
 
   await exportAs("PNG2×");
@@ -1173,7 +1207,7 @@ try {
 
   const project = await downloadProject();
   check(
-    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 3,
+    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 4,
     "the project downloads as versioned JSON",
   );
 
@@ -1255,7 +1289,7 @@ try {
     "saving suggests the project file's name",
   );
   check(
-    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 3,
+    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 4,
     "and sends the project as raw bytes",
   );
   check(status().includes("Saved graphicgene-project.json"), `the status bar says where it went (${status()})`);

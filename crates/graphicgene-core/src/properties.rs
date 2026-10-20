@@ -21,6 +21,7 @@ use crate::geom::{Affine, Vec2};
 use crate::gesture::Frame;
 use crate::node::{Dash, LineCap, LineJoin, Node, NodeId, NodeKind, Stroke, VectorNode};
 use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
+use crate::shape::{MAX_SIDES, MIN_SIDES, Primitive};
 use crate::text::{TextAlign, TextNode, TextStyle};
 
 /// The smallest width or height a field can set, in document units: a frame
@@ -83,6 +84,15 @@ pub struct Properties {
     pub stroke_gap: Option<Shared<f64>>,
     /// What the selected text has in common; `None` when there is none.
     pub text: Option<TextProperties>,
+    /// The rectangles' corner radii — top-left, top-right, bottom-right,
+    /// bottom-left — when anything selected is a rectangle, drawn as one or
+    /// a plain path that is one.
+    pub corners: Option<[Shared<f64>; 4]>,
+    /// The polygons' sides, when anything selected is a polygon.
+    pub sides: Option<Shared<u32>>,
+    /// The stars' points and inner radius (0 to 1), when any are selected.
+    pub star_points: Option<Shared<u32>>,
+    pub star_inner: Option<Shared<f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -159,6 +169,18 @@ pub enum Property {
     /// A multiple of the font size.
     LineHeight(f64),
     TextAlign(TextAlign),
+    /// Rectangles' corner radius: one corner by index (top-left,
+    /// top-right, bottom-right, bottom-left), or all four.
+    CornerRadius {
+        corner: Option<usize>,
+        radius: f64,
+    },
+    /// Polygons' number of sides.
+    Sides(u32),
+    /// Stars' number of points.
+    StarPoints(u32),
+    /// Stars' inner corners, as a share of the outer radius.
+    StarInner(f64),
 }
 
 pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> {
@@ -195,6 +217,29 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         .map(|v| v.fill.clone())
         .chain(texts.iter().map(|t| t.fill.clone()));
     let strokes = || vectors.iter().filter_map(|v| v.stroke);
+    let recipes: Vec<Primitive> = vectors.iter().filter_map(|v| recipe(v)).collect();
+    let radii: Vec<[f64; 4]> = recipes
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Rect { radii, .. } => Some(*radii),
+            _ => None,
+        })
+        .collect();
+    let corners = (!radii.is_empty()).then(|| {
+        [0, 1, 2, 3].map(|i| Shared::of(radii.iter().map(|r| r[i])).expect("some rectangle"))
+    });
+    let polygons = || {
+        recipes.iter().filter_map(|p| match p {
+            Primitive::Polygon { sides, .. } => Some(*sides),
+            _ => None,
+        })
+    };
+    let stars = || {
+        recipes.iter().filter_map(|p| match p {
+            Primitive::Star { points, inner, .. } => Some((*points, *inner)),
+            _ => None,
+        })
+    };
     let text = (!texts.is_empty()).then(|| TextProperties {
         family: Shared::of(texts.iter().map(|t| t.style.family.clone())).expect("some text"),
         size: Shared::of(texts.iter().map(|t| t.style.size)).expect("some text"),
@@ -217,7 +262,22 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         stroke_dash: Shared::of(strokes().map(|s| s.dash.map_or(0.0, |d| d.length))),
         stroke_gap: Shared::of(strokes().map(|s| s.dash.map_or(0.0, |d| d.gap))),
         text,
+        corners,
+        sides: Shared::of(polygons()),
+        star_points: Shared::of(stars().map(|(points, _)| points)),
+        star_inner: Shared::of(stars().map(|(_, inner)| inner)),
     }))
+}
+
+/// A shape's recipe: the one it keeps, or for a plain path that is a
+/// rectangle, a rectangle's — so rectangles drawn before shapes kept their
+/// recipe take corner radii too.
+fn recipe(vector: &VectorNode) -> Option<Primitive> {
+    vector
+        .primitive
+        .as_deref()
+        .cloned()
+        .or_else(|| Primitive::infer(&vector.path))
 }
 
 /// What one selected node looked like when the edit began.
@@ -236,6 +296,8 @@ enum Look {
     Vector {
         fill: Option<Paint>,
         stroke: Option<Stroke>,
+        path: crate::geom::BezPath,
+        primitive: Option<Box<Primitive>>,
     },
     Text {
         fill: Option<Paint>,
@@ -250,6 +312,8 @@ impl Look {
             NodeKind::Vector(v) => Look::Vector {
                 fill: v.fill.clone(),
                 stroke: v.stroke,
+                path: v.path.clone(),
+                primitive: v.primitive.clone(),
             },
             NodeKind::Text(t) => Look::Text {
                 fill: t.fill.clone(),
@@ -304,7 +368,15 @@ impl PropertyEdit {
                 commands.push(Command::SetOpacity { id, opacity });
             }
             match (&node.kind, &snapshot.kind) {
-                (NodeKind::Vector(v), Look::Vector { fill, stroke }) => {
+                (
+                    NodeKind::Vector(v),
+                    Look::Vector {
+                        fill,
+                        stroke,
+                        path,
+                        primitive,
+                    },
+                ) => {
                     if v.fill != *fill {
                         let fill = v.fill.clone();
                         commands.push(Command::SetFill { id, fill });
@@ -313,6 +385,13 @@ impl PropertyEdit {
                         commands.push(Command::SetStroke {
                             id,
                             stroke: v.stroke,
+                        });
+                    }
+                    if v.path != *path || v.primitive != *primitive {
+                        commands.push(Command::SetShape {
+                            id,
+                            path: v.path.clone(),
+                            primitive: v.primitive.clone(),
                         });
                     }
                 }
@@ -348,9 +427,19 @@ impl PropertyEdit {
             node.common.transform = snapshot.transform;
             node.common.opacity = snapshot.opacity;
             match (&mut node.kind, &snapshot.kind) {
-                (NodeKind::Vector(v), Look::Vector { fill, stroke }) => {
+                (
+                    NodeKind::Vector(v),
+                    Look::Vector {
+                        fill,
+                        stroke,
+                        path,
+                        primitive,
+                    },
+                ) => {
                     v.fill.clone_from(fill);
                     v.stroke = *stroke;
+                    v.path.clone_from(path);
+                    v.primitive.clone_from(primitive);
                 }
                 (NodeKind::Text(t), Look::Text { fill, style }) => {
                     t.fill.clone_from(fill);
@@ -499,6 +588,61 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
         }
         Property::TextAlign(align) => text(doc, ids, |t| t.style.align = align)?,
         Property::FontSize(_) | Property::LineHeight(_) => {}
+        Property::CornerRadius { corner, radius } => {
+            let radius = length_or_zero(radius);
+            recipes(doc, ids, |p| {
+                if let Primitive::Rect { radii, .. } = p {
+                    match corner {
+                        Some(i) if i < 4 => radii[i] = radius,
+                        Some(_) => {}
+                        None => *radii = [radius; 4],
+                    }
+                }
+            })?;
+        }
+        Property::Sides(n) => recipes(doc, ids, |p| {
+            if let Primitive::Polygon { sides, .. } = p {
+                *sides = n.clamp(MIN_SIDES, MAX_SIDES);
+            }
+        })?,
+        Property::StarPoints(n) => recipes(doc, ids, |p| {
+            if let Primitive::Star { points, .. } = p {
+                *points = n.clamp(MIN_SIDES, MAX_SIDES);
+            }
+        })?,
+        Property::StarInner(share) if share.is_finite() => recipes(doc, ids, |p| {
+            if let Primitive::Star { inner, .. } = p {
+                *inner = share.clamp(0.0, 1.0);
+            }
+        })?,
+        Property::StarInner(_) => {}
+    }
+    Ok(())
+}
+
+/// Change the shapes' recipes, and remake their paths from them. A plain
+/// path that is a rectangle takes a rectangle's recipe first.
+fn recipes(
+    doc: &mut Document,
+    ids: &[NodeId],
+    mut change: impl FnMut(&mut Primitive),
+) -> Result<()> {
+    for &id in ids {
+        let NodeKind::Vector(vector) = &doc.get(id)?.kind else {
+            continue;
+        };
+        let Some(mut primitive) = recipe(vector) else {
+            continue;
+        };
+        let before = primitive.clone();
+        change(&mut primitive);
+        if primitive == before {
+            continue;
+        }
+        if let NodeKind::Vector(vector) = &mut doc.get_mut(id)?.kind {
+            vector.path = primitive.path();
+            vector.primitive = Some(Box::new(primitive));
+        }
     }
     Ok(())
 }

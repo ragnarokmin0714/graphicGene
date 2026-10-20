@@ -374,6 +374,8 @@ export function App() {
       { key: "m", run: () => changeTool("rect") },
       { key: "l", run: () => changeTool("ellipse") },
       { key: "p", run: () => changeTool("pen") },
+      { key: "n", run: () => changeTool("pencil") },
+      { key: "\\", code: "Backslash", run: () => changeTool("line") },
       { key: "t", run: () => changeTool("text") },
       // Illustrator's paint keys: D for the defaults, Shift+X to swap.
       { key: "d", run: () => run((editor) => editor.defaultPaint()) },

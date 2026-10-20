@@ -31,7 +31,12 @@ pub enum Tool {
     Direct,
     Rect,
     Ellipse,
+    Polygon,
+    Star,
+    Line,
     Pen,
+    /// Freehand, smoothed on release; stays in hand for the next stroke.
+    Pencil,
     Text,
     /// Gives the selection the fill and stroke of the layer clicked.
     Eyedropper,
@@ -135,6 +140,10 @@ impl Session {
             match self.tool {
                 Tool::Rect => self.begin_create(ShapeKind::Rect, color, point)?,
                 Tool::Ellipse => self.begin_create(ShapeKind::Ellipse, color, point)?,
+                Tool::Polygon => self.begin_create(ShapeKind::Polygon, color, point)?,
+                Tool::Star => self.begin_create(ShapeKind::Star, color, point)?,
+                Tool::Line => self.begin_create(ShapeKind::Line, color, point)?,
+                Tool::Pencil => self.begin_pencil(color, point)?,
                 _ => {
                     match grab {
                         Some(Grab::Scale { u, v }) => {
@@ -199,7 +208,8 @@ impl Session {
             Some(Route::Gesture) => self.end_gesture()?.is_some(),
             Some(Route::Tap) | None => false,
         };
-        if finished {
+        // The pencil stays in hand: one stroke is rarely the drawing.
+        if finished && self.tool != Tool::Pencil {
             self.tool = Tool::Select;
         }
         Ok(())

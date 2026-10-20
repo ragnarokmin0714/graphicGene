@@ -13,13 +13,15 @@ import {
   Minus,
   Plus,
   RotateCcw,
+  Scan,
   SlidersHorizontal,
+  SquareRoundCorner,
   TextAlignCenter,
   TextAlignEnd,
   TextAlignStart,
   UnfoldVertical,
 } from "lucide-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -193,6 +195,8 @@ function Sections({
         </div>
       </Section>
 
+      <ShapeSection p={p} field={field} />
+
       {p.text && (
         <Section title="Text">
           <FamilyMenu family={p.text.family} onSet={(fontFamily) => onSet({ fontFamily })} />
@@ -284,6 +288,104 @@ function Sections({
         </PaintSection>
       )}
     </div>
+  );
+}
+
+const CORNER_NAMES = ["Top-left radius", "Top-right radius", "Bottom-right radius", "Bottom-left radius"];
+const CORNER_LABELS = ["TL", "TR", "BR", "BL"];
+
+/** What a shape kept from how it was drawn: a rectangle's corners, a polygon's sides, a star's points. */
+function ShapeSection({
+  p,
+  field,
+}: {
+  p: Properties;
+  field: <T>(change: (value: T) => PropertyChange) => {
+    onPreview: (value: T) => void;
+    onCommit: () => void;
+    onCancel: () => void;
+    onSet: (value: T) => void;
+  };
+}) {
+  // Per viewer, like the panel's other view state: whether the corners show one by one.
+  const [eachCorner, setEachCorner] = useState(false);
+  const { corners, sides, starPoints, starInner } = p;
+  if (!corners && sides === undefined && starPoints === undefined) return null;
+  const allSame = corners?.every((r) => r === corners[0]) && corners[0] !== "mixed";
+  return (
+    <Section
+      title="Shape"
+      action={
+        corners && (
+          <IconButton
+            label={eachCorner ? "One radius for all corners" : "Each corner its own radius"}
+            icon={<Scan />}
+            active={eachCorner}
+            onClick={() => setEachCorner(!eachCorner)}
+          />
+        )
+      }
+    >
+      <div className="grid grid-cols-2 gap-1.5">
+        {corners && !eachCorner && (
+          <NumberField
+            name="Corner radius"
+            label={<SquareRoundCorner />}
+            value={allSame ? corners[0] : "mixed"}
+            min={0}
+            {...field((cornerRadius: number) => ({ cornerRadius }))}
+          />
+        )}
+        {corners &&
+          eachCorner &&
+          corners.map((radius, corner) => (
+            <NumberField
+              key={corner}
+              name={CORNER_NAMES[corner]}
+              label={CORNER_LABELS[corner]}
+              value={radius}
+              min={0}
+              {...field((r: number) => ({ cornerRadius: { corner, radius: r } }))}
+            />
+          ))}
+        {sides !== undefined && (
+          <NumberField
+            name="Sides"
+            label="Sides"
+            value={sides}
+            min={3}
+            max={100}
+            step={1}
+            precision={0}
+            {...field((n: number) => ({ sides: n }))}
+          />
+        )}
+        {starPoints !== undefined && (
+          <NumberField
+            name="Points"
+            label="Points"
+            value={starPoints}
+            min={3}
+            max={100}
+            step={1}
+            precision={0}
+            {...field((n: number) => ({ starPoints: n }))}
+          />
+        )}
+        {starInner !== undefined && (
+          <NumberField
+            name="Inner radius"
+            label="Inner"
+            value={starInner === "mixed" ? "mixed" : starInner * 100}
+            unit="%"
+            min={0}
+            max={100}
+            precision={0}
+            {...field((percent: number) => ({ starInner: percent / 100 }))}
+          />
+        )}
+      </div>
+    </Section>
   );
 }
 

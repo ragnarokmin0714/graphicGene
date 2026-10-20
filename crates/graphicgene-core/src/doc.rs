@@ -212,6 +212,24 @@ impl Document {
     /// Only for previews during a gesture, which then commit the final path
     /// as a `Command::SetPath` (or restore the original on cancel). Anything
     /// else must use the command, or undo loses track.
+    /// A path and the recipe it comes from, written together while a shape
+    /// is drawn; see `write_path`.
+    pub(crate) fn write_shape(
+        &mut self,
+        id: NodeId,
+        path: BezPath,
+        primitive: Option<crate::shape::Primitive>,
+    ) -> Result<()> {
+        match &mut self.get_mut(id)?.kind {
+            NodeKind::Vector(vector) => {
+                vector.path = path;
+                vector.primitive = primitive.map(Box::new);
+                Ok(())
+            }
+            _ => Err(CoreError::NotAVector(id)),
+        }
+    }
+
     pub(crate) fn write_path(&mut self, id: NodeId, path: BezPath) -> Result<()> {
         match &mut self.get_mut(id)?.kind {
             NodeKind::Vector(vector) => {
