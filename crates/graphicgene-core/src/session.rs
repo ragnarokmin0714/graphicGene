@@ -35,6 +35,7 @@ use crate::geom::{Affine, BezPath, Point, Rect, Size, Vec2};
 use crate::gesture::{
     self, Frame, Gesture, GradientEnd, Modifiers, Repeat, ShapeKind, TransformKind,
 };
+use crate::guides::{GuideAxis, Guideline};
 use crate::hit;
 use crate::layers::{self, Arrange, Drop};
 use crate::layout;
@@ -45,7 +46,6 @@ use crate::pen::PenSession;
 use crate::project::Project;
 use crate::properties::{self, Properties, Property, PropertyEdit};
 use crate::selection::Selection;
-use crate::guides::{GuideAxis, Guideline};
 use crate::snap::{Guide, SnapTo};
 
 use text::TextEdit;
@@ -590,13 +590,8 @@ impl Session {
         if self.selection_locked()? {
             return Ok(false);
         }
-        self.gesture = Gesture::transform(
-            &self.document,
-            &self.selection,
-            kind,
-            point,
-            self.snap_to(),
-        )?;
+        self.gesture =
+            Gesture::transform(&self.document, &self.selection, kind, point, self.snap_to())?;
         Ok(self.gesture.is_some())
     }
 
@@ -1454,7 +1449,12 @@ impl Session {
     // page saw it dropped back on a ruler.
 
     /// Start dragging the guide at `index`, or a new one along `axis`.
-    pub fn begin_guide(&mut self, axis: GuideAxis, index: Option<usize>, point: Point) -> Result<bool> {
+    pub fn begin_guide(
+        &mut self,
+        axis: GuideAxis,
+        index: Option<usize>,
+        point: Point,
+    ) -> Result<bool> {
         self.pointer_cancel()?;
         self.cancel_property()?;
         self.gesture = Gesture::guideline(&mut self.document, axis, index, point)?;

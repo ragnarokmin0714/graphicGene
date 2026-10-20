@@ -7,8 +7,8 @@
 
 use crate::doc::Document;
 use crate::error::Result;
-use crate::guides::GuideAxis;
 use crate::geom::{Point, Rect, Vec2};
+use crate::guides::GuideAxis;
 use crate::node::{NodeId, NodeKind};
 
 /// A line something can snap to: where it is on its axis, and how far it

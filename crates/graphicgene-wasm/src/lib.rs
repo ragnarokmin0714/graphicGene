@@ -137,7 +137,8 @@ impl Editor {
     /// Snap to a grid of `spacing` document units; 0 turns it off.
     #[wasm_bindgen(js_name = setGridSnap)]
     pub fn set_grid_snap(&mut self, spacing: f64) {
-        self.session.set_grid_snap((spacing > 0.0).then_some(spacing));
+        self.session
+            .set_grid_snap((spacing > 0.0).then_some(spacing));
     }
 
     /// Resize the artboard, one undo step; false if it is that size already.
@@ -1303,17 +1304,19 @@ fn overlay_json(overlay: &Overlay, to_screen: Affine, artboard: Size) -> Value {
     });
     // Each guide where it crosses the screen: an x for a vertical one, a y
     // for a horizontal one.
-    value["rulers"] = json!(overlay
-        .rulers
-        .iter()
-        .map(|g| {
-            let on_screen = to_screen * Point::new(g.at, g.at);
-            match g.axis {
-                GuideAxis::Vertical => json!({"axis": "vertical", "at": on_screen.x}),
-                GuideAxis::Horizontal => json!({"axis": "horizontal", "at": on_screen.y}),
-            }
-        })
-        .collect::<Vec<_>>());
+    value["rulers"] = json!(
+        overlay
+            .rulers
+            .iter()
+            .map(|g| {
+                let on_screen = to_screen * Point::new(g.at, g.at);
+                match g.axis {
+                    GuideAxis::Vertical => json!({"axis": "vertical", "at": on_screen.x}),
+                    GuideAxis::Horizontal => json!({"axis": "horizontal", "at": on_screen.y}),
+                }
+            })
+            .collect::<Vec<_>>()
+    );
     if let Some(g) = &overlay.gradient {
         value["gradient"] = json!({
             "start": point(g.start),

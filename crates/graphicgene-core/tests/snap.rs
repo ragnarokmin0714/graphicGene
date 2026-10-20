@@ -219,14 +219,22 @@ fn a_scale_handle_catches_on_another_layers_edge() {
 fn a_guide_dragged_out_of_a_ruler_is_saved_and_snapped_to() {
     use graphicgene_core::guides::{GuideAxis, Guideline};
     let (mut session, _, moving) = two_squares();
-    assert!(session.begin_guide(GuideAxis::Vertical, None, Point::new(10.0, 50.0)).unwrap());
+    assert!(
+        session
+            .begin_guide(GuideAxis::Vertical, None, Point::new(10.0, 50.0))
+            .unwrap()
+    );
     session.pointer_move(at(250.04, 60.0)).unwrap();
     session.end_guide(false).unwrap();
     let guide = Guideline {
         axis: GuideAxis::Vertical,
         at: 250.0,
     };
-    assert_eq!(session.document().guides(), &[guide], "at x = 250, to a tenth");
+    assert_eq!(
+        session.document().guides(),
+        &[guide],
+        "at x = 250, to a tenth"
+    );
     assert_eq!(session.overlay().unwrap().rulers, vec![guide]);
 
     // The moving square's left edge, brought to x = 253, catches on it.
@@ -236,30 +244,52 @@ fn a_guide_dragged_out_of_a_ruler_is_saved_and_snapped_to() {
     let [Some(line), None] = session.overlay().unwrap().guides else {
         panic!("a guide shown");
     };
-    assert_eq!((line.from.y, line.to.y), (320.0, 340.0), "along the box, not the whole page");
+    assert_eq!(
+        (line.from.y, line.to.y),
+        (320.0, 340.0),
+        "along the box, not the whole page"
+    );
     session.pointer_up().unwrap();
 
     let saved = session.save().unwrap();
     let mut back = Session::new();
     back.load(&saved).unwrap();
-    assert_eq!(back.document().guides(), &[guide], "saved with the document");
+    assert_eq!(
+        back.document().guides(),
+        &[guide],
+        "saved with the document"
+    );
 }
 
 #[test]
 fn a_guide_dropped_back_on_a_ruler_goes_and_undo_brings_it_back() {
     use graphicgene_core::guides::GuideAxis;
     let (mut session, _, _) = two_squares();
-    session.begin_guide(GuideAxis::Horizontal, None, Point::new(0.0, 80.0)).unwrap();
+    session
+        .begin_guide(GuideAxis::Horizontal, None, Point::new(0.0, 80.0))
+        .unwrap();
     session.end_guide(false).unwrap();
     assert_eq!(session.document().guides().len(), 1);
-    session.begin_guide(GuideAxis::Horizontal, Some(0), Point::new(0.0, 80.0)).unwrap();
+    session
+        .begin_guide(GuideAxis::Horizontal, Some(0), Point::new(0.0, 80.0))
+        .unwrap();
     session.pointer_move(at(0.0, 5.0)).unwrap();
     session.end_guide(true).unwrap();
-    assert!(session.document().guides().is_empty(), "dropped on the ruler");
+    assert!(
+        session.document().guides().is_empty(),
+        "dropped on the ruler"
+    );
     session.undo().unwrap();
-    assert_eq!(session.document().guides()[0].at, 80.0, "one step back, where it was");
+    assert_eq!(
+        session.document().guides()[0].at,
+        80.0,
+        "one step back, where it was"
+    );
     session.undo().unwrap();
-    assert!(session.document().guides().is_empty(), "and one more before it was made");
+    assert!(
+        session.document().guides().is_empty(),
+        "and one more before it was made"
+    );
 }
 
 #[test]
@@ -276,5 +306,9 @@ fn the_grid_catches_edges_on_its_multiples() {
     session.set_grid_snap(None);
     session.pointer_down(at(320.0, 310.0), None, RED).unwrap();
     session.pointer_move(at(324.0, 310.0)).unwrap();
-    assert_eq!(bounds(&session, moving).x0, 324.0, "off: no snapping at all");
+    assert_eq!(
+        bounds(&session, moving).x0,
+        324.0,
+        "off: no snapping at all"
+    );
 }

@@ -38,18 +38,23 @@ the core did not change. v0.5, editing basics, is tagged `v0.5.0`: align
 and distribute, stroke styles, gradient fills, snapping with smart guides,
 and issue #3's Illustrator shortcuts — a second keymap, direct select, the
 eyedropper and hand tools, Alt-drag copies, Transform Again, paste in
-front and behind, and outline view.
+front and behind, and outline view. v0.6, drawing and layout, is tagged
+`v0.6.0`: v0.5's leftovers (gradient handles on the canvas, snapping scale
+handles, Alt mid-drag, Transform Again for scales and turns), shapes that
+keep their recipe (rounded corners, polygons, stars), the line and pencil
+tools, the artboard's size in the properties panel, rulers with guides, a
+grid, and desktop releases published rather than drafted.
 What is next, and the known architectural debt, is in `ROADMAP.md`.
 
 **Verified — the bar for any change:**
 
-- `cargo test --workspace` — 178 tests, including a randomized check that
+- `cargo test --workspace` — 204 tests, including a randomized check that
   incremental redraws equal full redraws pixel for pixel, through a zoomed
   view too
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - the web build (`tsc -b` + Vite)
 - `pnpm smoke` — the real wasm module end to end, asserting on pixels
-- `pnpm ui` — the React app driven in jsdom against the real core: 259
+- `pnpm ui` — the React app driven in jsdom against the real core: 295
   checks, including zoom and pan, the properties panel and its colour
   picker, the layer panel's rename, toggles and drag to reorder, the
   clipboard, the desktop app's storage through a stand-in for its Rust
@@ -512,23 +517,26 @@ changes; the 2026-09-27 column is before incremental rendering.
 | Scenario | 2026-09-27 before | now |
 |---|---|---|
 | drag one shape (update + pixels to canvas) | 9.36 ms | 0.12 ms, with the snapping scan |
-| drag everything (worst case: all damaged) | — | 9.1 ms |
+| drag everything (worst case: all damaged) | — | 9.4 ms |
 | frame with nothing changed (selection, hover) | 9.31 ms | 0.001 ms |
-| hover hit-test | 0.097 ms | 0.011 ms |
-| read the layer rows | 0.62 ms, twice a frame | 0.69 ms, only when they change |
-| pan, 1440×900 viewport at 2x (shift + strip) | — | 0.9 ms |
-| zoom, same viewport (full redraw) | — | 19 ms |
-| read the properties panel's values, every frame of a drag | — | 0.004 ms (one node), 0.11 ms (all 500) |
+| hover hit-test | 0.097 ms | 0.013 ms |
+| read the layer rows | 0.62 ms, twice a frame | 0.71 ms, only when they change |
+| pan, 1440×900 viewport at 2x (shift + strip) | — | 0.94 ms |
+| zoom, same viewport (full redraw) | — | 20 ms |
+| read the properties panel's values, every frame of a drag | — | 0.006 ms (one node), 0.15 ms (all 500) |
 
 Pan read 0.69 ms when it landed; on 2026-09-28 the same build measured
-0.9 ms, so treat that as this box's variance, not a regression.
+0.9 ms, so treat that as this box's variance, not a regression. The
+properties read rose from 0.11 to 0.15 ms (all 500) at v0.6: each shape is
+now also asked for its corner radii, sides and points, and a rectangle
+drawn before recipes is recognised from its path (`Primitive::infer`).
 
 Current shipped size, so regressions are visible rather than gradual:
 
 | Asset | Raw | Gzip |
 |---|---|---|
-| wasm (wasm-opt applied) | 1,081 KB | 428 KB |
-| js (React + Radix + app) | 481 KB | 154 KB |
+| wasm (wasm-opt applied) | 1,143 KB | 451 KB |
+| js (React + Radix + app) | 491 KB | 157 KB |
 | js chunk: Noto Sans TC's unicode ranges, fetched after start-up | 82 KB | 34 KB |
 | css (incl. tw-animate-css) | 45 KB | 9 KB |
 | font (Inter, latin subset) | 48 KB | — |
@@ -536,6 +544,8 @@ Current shipped size, so regressions are visible rather than gradual:
 The wasm was 999 KB / 393 KB at v0.3; v0.5 added 82 KB / 35 KB — mostly
 tiny-skia's gradient shaders and dash code, which gradients and dashed
 strokes stopped the linker from stripping, and the new core modules.
+v0.6 added 62 KB / 23 KB: kurbo's rounded rectangles, the shape recipes'
+serde, the pencil, guides and the snapping that goes with them.
 
 The browser fetches only the Inter subsets whose unicode-range the page uses,
 so the other subset files in `dist/` cost nothing unless that script appears.

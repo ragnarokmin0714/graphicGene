@@ -77,13 +77,12 @@ one.
 | ~~Illustrator's shortcuts (issue #3)~~ | **Done 2026-10-08.** A second keymap, Illustrator's, picked beside the theme and kept per viewer; the two differ only on `Ctrl+D` (duplicate / Transform Again), `Ctrl+0` and `Ctrl+1` (100% / fit / 100%), `Ctrl+Y` (redo / outlines) and `Ctrl+F` `Ctrl+B` (paste in front / behind). A single key that an input method or Zhuyin turns into something else is matched by its place on the keyboard, so tools change with Chinese input on. New tools: direct select (`A`: into groups, straight to points, never inserting one where a path was grabbed), eyedropper (`I`), hand (`H`); `M` and `L` for rectangle and ellipse. `D` and `Shift+X` paint the defaults and swap fill and stroke (`core::appearance`, one batch each). `Alt`-drag moves a copy as one undo step; Transform Again repeats the last move, copying again after an `Alt`-drag; outline view is a per-viewer flag on the render scene. Left out: `X` (Illustrator's fill/stroke focus — the panel shows both at once, so there is nothing to switch) and a page to edit shortcuts one by one. Owed: `Alt` pressed mid-drag does not start copying, nor does an `Alt`-drag with direct select; Transform Again repeats moves only, not scales or turns. |
 | ~~Snapping and smart guides~~ | **Done 2026-10-08.** `core::snap`: while a drag moves the selection or draws a shape, its left, centre or right — and top, middle or bottom — catch on other visible layers' and the artboard's within the pick distance, and a guide is drawn along each line caught. The lines are gathered when the drag starts; each move only scans them, allocating nothing (`pnpm bench`: dragging one of 500 shapes 0.12 ms, within this box's variance of before). Holding Ctrl (⌘) skips it for that drag, Ctrl+U (Illustrator's Smart Guides key) or the view menu turns it off. An axis Shift locks stays locked. Owed: scale handles do not snap yet. |
 
-## Next — candidates, not yet scheduled
+## v0.6 — drawing and layout · done, `v0.6.0`
 
-What graphicgene still lacks next to the editors people compare it with,
-gathered on 2026-10-20 for Roger to pick the next milestone from. Each says
-what it needs and what it builds on; none is started.
+Picked from the candidates gathered on 2026-10-20: v0.5's leftovers, then
+the shapes and layout aids every editor has.
 
-**Left over from v0.5** — the small gaps named in its rows above:
+**Left over from v0.5**
 
 | Item | What it needs |
 |---|---|
@@ -100,7 +99,21 @@ what it needs and what it builds on; none is started.
 | ~~Polygon, star and line tools~~ | **Done 2026-10-20.** `ShapeKind::{Polygon, Star, Line}`: polygons and stars keep sides, points and inner radius as recipes; a line is stroked, `Shift` keeps it to 45°, `Alt` draws it from the centre. `\` picks the line; polygon and star have no letter, as in Illustrator. |
 | ~~Pencil~~ | **Done 2026-10-20.** `N`. The track is thinned by Ramer–Douglas–Peucker and joined by Catmull–Rom curves (`pencil.rs`) into an ordinary path of cubics; a click draws nothing, and the pencil stays in hand. |
 
-**Files and other programs**
+**Layout aids and releases**
+
+| Item | What it needs |
+|---|---|
+| ~~Artboard size~~ | **Done 2026-10-20.** `Command::SetArtboard`, one undo step; with nothing selected the properties panel shows the size, typed or scrubbed, and presets (A4, Letter, HD, social posts, phone, desktop). The whole canvas is redrawn: rare enough not to bother with damage. |
+| ~~Rulers and guides~~ | **Done 2026-10-20.** `Shift R` (`Ctrl R` in Illustrator's keys) shows rulers along the top and left, in document units through the view (`rulers.ts`: steps of 1, 2 or 5 × 10ⁿ, at least 60 px between labels). A press on a ruler starts a guide (`Session::begin_guide`); a guide is dragged by itself with Select or Direct select, and dropped back on a ruler it goes — one undo step each. Guides are document state (`Document::guides`, saved), drawn only by the overlay, and `core::snap` catches on them as lines across the whole page, under the same switch as layers. |
+| ~~Grid~~ | **Done 2026-10-20.** `Ctrl '` draws a grid over the artboard — every 10 units, stronger every 100, the fine lines dropped below 6 px — as two CSS gradients, costing the canvas nothing. `Ctrl Shift '` snaps moves and new shapes to it (`SnapTo::grid`, the nearest of a grid line and a layer's edge wins). Both, and the rulers, are per viewer in localStorage. |
+| ~~Desktop releases published at once~~ | **Done 2026-10-20.** Like reelgene: a tag publishes the installers instead of drafting them, a tag with a `-` as a pre-release; a draft left over is filled in and published. v0.4.1 – v0.5.0 still sit as drafts: publishing them is Roger's click on GitHub (or re-running their Desktop workflow). |
+
+## Next — v0.7 to v0.9
+
+The rest of the 2026-10-20 candidates, in the order announced to Roger.
+None is started.
+
+**v0.7 — files and other programs**
 
 | Item | What it needs |
 |---|---|
@@ -109,16 +122,7 @@ what it needs and what it builds on; none is started.
 | PDF export | Vector PDF of the artboard, for print. |
 | Export the selection | SVG and PNG of the selected layers alone, cropped to them. |
 
-**Layout aids**
-
-| Item | What it needs |
-|---|---|
-| ~~Artboard size~~ | **Done 2026-10-20.** `Command::SetArtboard`, one undo step; with nothing selected the properties panel shows the size, typed or scrubbed, and presets (A4, Letter, HD, social posts, phone, desktop). The whole canvas is redrawn: rare enough not to bother with damage. |
-| Several artboards | More than one per document, each exported on its own. Not started: the artboard is one `Size` on the document today, and several means artboards becoming nodes or a list beside the tree — a format change to decide on its own. |
-| ~~Rulers and guides~~ | **Done 2026-10-20.** `Shift R` (`Ctrl R` in Illustrator's keys) shows rulers along the top and left, in document units through the view (`rulers.ts`: steps of 1, 2 or 5 × 10ⁿ, at least 60 px between labels). A press on a ruler starts a guide (`Session::begin_guide`); a guide is dragged by itself with Select or Direct select, and dropped back on a ruler it goes — one undo step each. Guides are document state (`Document::guides`, saved), drawn only by the overlay, and `core::snap` catches on them as lines across the whole page, under the same switch as layers. |
-| ~~Grid~~ | **Done 2026-10-20.** `Ctrl '` draws a grid over the artboard — every 10 units, stronger every 100, the fine lines dropped below 6 px — as two CSS gradients, costing the canvas nothing. `Ctrl Shift '` snaps moves and new shapes to it (`SnapTo::grid`, the nearest of a grid line and a layer's edge wins). Both, and the rulers, are per viewer in localStorage. |
-
-**Appearance**
+**v0.8 — appearance**
 
 | Item | What it needs |
 |---|---|
@@ -126,20 +130,20 @@ what it needs and what it builds on; none is started.
 | Shadows and blur | Drop shadow and layer blur as effects on a layer, drawn into the damage rect they widen. |
 | Blend modes | Multiply, screen, overlay … per layer. Done properly with the linear compositing that raster layers need (below). |
 
-**Text**
+**v0.9 — text and settings**
 
 | Item | What it needs |
 |---|---|
 | Mixed styles in one text | Size, colour and weight per run of characters, not per text layer. |
 | Text on a path | Glyphs laid along a curve, for badges and logos. |
 | Your own fonts | Load a font file from disk, kept with the project; today only the two bundled families. |
+| A shortcut settings page | Rebind keys one by one — left out of issue #3, where the Illustrator preset covered the request. |
 
-**Releases and settings**
+**Not scheduled**
 
 | Item | What it needs |
 |---|---|
-| ~~Desktop releases published at once~~ | **Done 2026-10-20.** Like reelgene: a tag publishes the installers instead of drafting them, a tag with a `-` as a pre-release; a draft left over is filled in and published. v0.4.1 – v0.5.0 still sit as drafts: publishing them is Roger's click on GitHub (or re-running their Desktop workflow). |
-| A shortcut settings page | Rebind keys one by one — left out of issue #3, where the Illustrator preset covered the request. |
+| Several artboards | More than one per document, each exported on its own. Not started: the artboard is one `Size` on the document today, and several means artboards becoming nodes or a list beside the tree — a format change to decide on its own. |
 
 ## Later
 

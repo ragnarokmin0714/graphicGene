@@ -16,12 +16,12 @@ use crate::error::Result;
 use crate::geom::{
     Affine, BezPath, Ellipse, Point, Rect, Shape, Vec2, empty_bounds, is_empty_bounds, union,
 };
+use crate::guides::{self, GuideAxis, Guideline};
 use crate::hit;
 use crate::node::{Node, NodeId, NodeKind, Stroke};
 use crate::paint::Paint;
 use crate::selection::Selection;
 use crate::shape::Primitive;
-use crate::guides::{self, GuideAxis, Guideline};
 use crate::snap::{Guide, SnapTo, Snapper};
 
 /// A drag shorter than this, in document units, counts as a click. Clicking
