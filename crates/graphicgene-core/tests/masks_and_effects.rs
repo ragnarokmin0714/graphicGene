@@ -8,6 +8,7 @@ use graphicgene_core::hit::hit_test;
 use graphicgene_core::node::{BlendMode, Node, NodeId, Shadow};
 use graphicgene_core::properties::{Property, Shared};
 use graphicgene_core::session::Session;
+use graphicgene_core::testing::unpacked;
 
 fn add(session: &mut Session, node: Node) -> NodeId {
     session.insert(node).unwrap()
@@ -163,7 +164,7 @@ fn files_keep_them_and_exports_write_them() {
         2,
         "the circle only as the clip"
     );
-    let pdf = String::from_utf8_lossy(&session.export_pdf().unwrap()).into_owned();
+    let pdf = String::from_utf8_lossy(&unpacked(&session.export_pdf().unwrap())).into_owned();
     assert!(pdf.contains("W n"), "the PDF clips too");
     assert!(pdf.contains("/BM /ColorBurn"));
 }

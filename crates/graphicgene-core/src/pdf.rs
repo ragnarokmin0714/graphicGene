@@ -10,10 +10,10 @@
 //! than the group fading and blending as one picture as the renderer does.
 //! Text goes out as its outlines, as in SVG, so the file prints the same
 //! where the font is not installed. Gradients interpolate in sRGB, as the
-//! renderer does; their stops' own transparency is drawn opaque, which a PDF
-//! shading cannot carry without a soft mask per gradient. JPEG pictures go
-//! in as the files they are; PNG pictures as their decoded pixels,
-//! uncompressed — the core has no deflate — with their transparency as a
+//! renderer does; a shading has no transparency, so stops that have some
+//! put a second one, of their alphas, in a soft mask over the first. JPEG
+//! pictures go in as the files they are; PNG pictures as their decoded
+//! pixels, compressed as PNG does (`flate.rs`), with their transparency as a
 //! soft mask. Clipping masks clip; shadows and blur, which are pixels, not
 //! vectors, are left out.
 //!
@@ -27,21 +27,22 @@ use std::fmt::Write as _;
 use crate::color::LinearRgba;
 use crate::doc::Document;
 use crate::error::Result;
-use crate::geom::{Affine, BezPath, PathEl, Point, Shape};
+use crate::flate;
+use crate::geom::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use crate::image::ImageNode;
 use crate::node::{BlendMode, FillRule, LineCap, LineJoin, NodeId, NodeKind, Stroke};
 use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
 
 /// The document as a PDF of a page per artboard, each its artboard's size.
 pub fn to_pdf(doc: &Document) -> Result<Vec<u8>> {
-    let areas: Vec<crate::geom::Rect> = doc.artboards().into_iter().map(|b| b.rect).collect();
+    let areas: Vec<Rect> = doc.artboards().into_iter().map(|b| b.rect).collect();
     to_pdf_of(doc, &areas)
 }
 
 /// The document as a PDF of a page for each of `areas`, on the page: the
 /// artboards, or one area cut to a selection. Pictures, shadings and
 /// graphics states are written once, shared by every page.
-pub fn to_pdf_of(doc: &Document, areas: &[crate::geom::Rect]) -> Result<Vec<u8>> {
+pub fn to_pdf_of(doc: &Document, areas: &[Rect]) -> Result<Vec<u8>> {
     let mut pdf = Pdf::default();
     // Objects 1 and 2 are the catalog and the page tree; then each page
     // and its content, written once the resources they use are known.
@@ -114,7 +115,7 @@ pub fn to_pdf_of(doc: &Document, areas: &[crate::geom::Rect]) -> Result<Vec<u8>>
             )
             .into_bytes(),
         );
-        pdf.set(*content_id, stream("", content.as_bytes()));
+        pdf.set(*content_id, packed("", content.as_bytes()));
     }
     Ok(pdf.finish())
 }
@@ -174,6 +175,21 @@ fn stream(dictionary: &str, data: &[u8]) -> Vec<u8> {
     out.extend(data);
     out.extend(b"\nendstream");
     out
+}
+
+/// A stream object, compressed.
+fn packed(dictionary: &str, data: &[u8]) -> Vec<u8> {
+    let filter = format!("{dictionary} /Filter /FlateDecode");
+    stream(filter.trim_start(), &flate::zlib(data))
+}
+
+/// Rows of pixels as a compressed stream object, `channels` bytes each.
+fn packed_pixels(dictionary: &str, pixels: &[u8], width: u32, channels: usize) -> Vec<u8> {
+    let rows = flate::filtered(pixels, width as usize, channels);
+    let dictionary = format!(
+        "{dictionary} /DecodeParms << /Predictor 15 /Colors {channels} /Columns {width} >>"
+    );
+    packed(&dictionary, &rows)
 }
 
 /// The page's content stream and the resources it names.
@@ -314,22 +330,24 @@ impl Page {
                     self.content.push_str(if even_odd { "f*\n" } else { "f\n" });
                 } else {
                     let shading = self.shading(pdf, gradient);
+                    // The gradient's unit square over the path's box.
+                    let over_box = Affine::new([
+                        bounds.width(),
+                        0.0,
+                        0.0,
+                        bounds.height(),
+                        bounds.x0,
+                        bounds.y0,
+                    ]);
                     let _ = writeln!(self.content, "q /{state} gs");
+                    if gradient.stops.iter().any(|s| s.color.a < 1.0) {
+                        let mask = self.fade(pdf, gradient, bounds, over_box);
+                        let _ = writeln!(self.content, "/{mask} gs");
+                    }
                     self.content.push_str(&ops);
                     self.content
                         .push_str(if even_odd { "W* n\n" } else { "W n\n" });
-                    // The gradient's unit square over the path's box.
-                    transform(
-                        &mut self.content,
-                        Affine::new([
-                            bounds.width(),
-                            0.0,
-                            0.0,
-                            bounds.height(),
-                            bounds.x0,
-                            bounds.y0,
-                        ]),
-                    );
+                    transform(&mut self.content, over_box);
                     let _ = writeln!(self.content, "/{shading} sh Q");
                 }
             }
@@ -447,14 +465,21 @@ impl Page {
                 pixels.width, pixels.height
             );
             let mask = if alpha.iter().any(|&a| a < 255) {
-                let mask = pdf.add(stream(&format!("{size} /ColorSpace /DeviceGray"), &alpha));
+                let mask = pdf.add(packed_pixels(
+                    &format!("{size} /ColorSpace /DeviceGray"),
+                    &alpha,
+                    pixels.width,
+                    1,
+                ));
                 format!(" /SMask {mask} 0 R")
             } else {
                 String::new()
             };
-            pdf.add(stream(
+            pdf.add(packed_pixels(
                 &format!("{size} /ColorSpace /DeviceRGB{mask}"),
                 &rgb,
+                pixels.width,
+                3,
             ))
         };
         let name = format!("Im{}", self.images.len());
@@ -484,39 +509,78 @@ impl Page {
 
     /// A shading for `gradient` in its unit square, by name.
     fn shading(&mut self, pdf: &mut Pdf, gradient: &Gradient) -> String {
-        let function = colour_function(&gradient.stops);
-        let (start, end) = (gradient.start, gradient.end);
-        let geometry = match gradient.kind {
-            GradientKind::Linear => format!(
-                "/ShadingType 2 /Coords [{} {} {} {}]",
-                number(start.x),
-                number(start.y),
-                number(end.x),
-                number(end.y)
-            ),
-            GradientKind::Radial => format!(
-                "/ShadingType 3 /Coords [{x} {y} 0 {x} {y} {}]",
-                number((end - start).hypot()),
-                x = number(start.x),
-                y = number(start.y)
-            ),
-        };
-        let id = pdf.add(
-            format!(
-                "<< {geometry} /ColorSpace /DeviceRGB /Function {function} /Extend [true true] >>"
-            )
-            .into_bytes(),
-        );
+        let id = shading_object(pdf, gradient, "/DeviceRGB", |s| rgb(s.color));
         let name = format!("Sh{}", self.shadings.len());
         self.shadings.insert(name.clone(), id);
         name
     }
+
+    /// A graphics state that lets through as much as `gradient`'s stops are
+    /// opaque, by name: their alphas as a grey shading, `over_box`, whose
+    /// brightness is the mask. Set where the shape is drawn, so it is
+    /// measured in the shape's own space.
+    fn fade(&mut self, pdf: &mut Pdf, gradient: &Gradient, area: Rect, over_box: Affine) -> String {
+        let greys = shading_object(pdf, gradient, "/DeviceGray", |s| {
+            number(s.color.a.clamp(0.0, 1.0).into())
+        });
+        let mut drawing = String::new();
+        transform(&mut drawing, over_box);
+        drawing.push_str("/Fade sh\n");
+        let form = pdf.add(packed(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [{} {} {} {}] /Group << /S /Transparency /CS /DeviceGray >> /Resources << /Shading << /Fade {greys} 0 R >> >>",
+                number(area.x0),
+                number(area.y0),
+                number(area.x1),
+                number(area.y1)
+            ),
+            drawing.as_bytes(),
+        ));
+        let id = pdf.add(
+            format!("<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G {form} 0 R >> >>")
+                .into_bytes(),
+        );
+        let name = format!("Fade{id}");
+        self.states.insert(name.clone(), id);
+        name
+    }
+}
+
+/// `gradient` in its unit square, each stop's colour in `space` as `value`
+/// writes it.
+fn shading_object(
+    pdf: &mut Pdf,
+    gradient: &Gradient,
+    space: &str,
+    value: impl Fn(&ColorStop) -> String,
+) -> usize {
+    let function = colour_function(&gradient.stops, value);
+    let (start, end) = (gradient.start, gradient.end);
+    let geometry = match gradient.kind {
+        GradientKind::Linear => format!(
+            "/ShadingType 2 /Coords [{} {} {} {}]",
+            number(start.x),
+            number(start.y),
+            number(end.x),
+            number(end.y)
+        ),
+        GradientKind::Radial => format!(
+            "/ShadingType 3 /Coords [{x} {y} 0 {x} {y} {}]",
+            number((end - start).hypot()),
+            x = number(start.x),
+            y = number(start.y)
+        ),
+    };
+    pdf.add(
+        format!("<< {geometry} /ColorSpace {space} /Function {function} /Extend [true true] >>")
+            .into_bytes(),
+    )
 }
 
 /// The colours from 0 to 1 along a gradient: one interpolation between
 /// each pair of stops, stitched together, the ends held past the first and
 /// last stops.
-fn colour_function(stops: &[ColorStop]) -> String {
+fn colour_function(stops: &[ColorStop], value: impl Fn(&ColorStop) -> String) -> String {
     let mut stops: Vec<ColorStop> = stops.to_vec();
     if let Some(first) = stops.first().copied()
         && first.offset > 0.0
@@ -540,8 +604,8 @@ fn colour_function(stops: &[ColorStop]) -> String {
     let pair = |a: &ColorStop, b: &ColorStop| {
         format!(
             "<< /FunctionType 2 /Domain [0 1] /C0 [{}] /C1 [{}] /N 1 >>",
-            rgb(a.color),
-            rgb(b.color)
+            value(a),
+            value(b)
         )
     };
     if stops.len() <= 2 {

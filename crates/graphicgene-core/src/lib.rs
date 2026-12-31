@@ -17,6 +17,7 @@ pub mod color;
 pub mod command;
 pub mod doc;
 pub mod error;
+mod flate;
 pub mod fonts;
 pub mod geom;
 pub mod gesture;

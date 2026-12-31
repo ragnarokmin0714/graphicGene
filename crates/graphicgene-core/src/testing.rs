@@ -402,3 +402,133 @@ fn sfnt(mut tables: Vec<(&[u8; 4], Vec<u8>)>) -> Vec<u8> {
     out.extend(body);
     out
 }
+
+/// Undo a zlib stream: the other half of `flate.rs`, written apart from it
+/// so that a mistake in one is not made in both.
+pub fn inflate(stream: &[u8]) -> Vec<u8> {
+    struct Reader<'a> {
+        data: &'a [u8],
+        at: usize,
+    }
+    impl Reader<'_> {
+        fn bits(&mut self, count: usize) -> usize {
+            let mut out = 0;
+            for i in 0..count {
+                let bit = self.data[self.at / 8] >> (self.at % 8) & 1;
+                out |= usize::from(bit) << i;
+                self.at += 1;
+            }
+            out
+        }
+        /// The next symbol of the code with these lengths, bit by bit.
+        fn symbol(&mut self, lengths: &[usize]) -> usize {
+            let (mut code, mut first) = (0, 0);
+            for length in 1..16 {
+                code = code << 1 | self.bits(1);
+                let these: Vec<usize> = (0..lengths.len())
+                    .filter(|&s| lengths[s] == length)
+                    .collect();
+                if code < first + these.len() {
+                    return these[code - first];
+                }
+                first = (first + these.len()) << 1;
+            }
+            panic!("no such code");
+        }
+    }
+    assert_eq!(stream[0], 0x78, "a zlib header");
+    assert_eq!(u16::from_be_bytes([stream[0], stream[1]]) % 31, 0);
+    let mut r = Reader {
+        data: &stream[2..],
+        at: 0,
+    };
+    let mut out: Vec<u8> = Vec::new();
+    loop {
+        let last = r.bits(1) == 1;
+        assert_eq!(r.bits(2), 2, "a block with codes of its own");
+        let (near, far, listed) = (r.bits(5) + 257, r.bits(5) + 1, r.bits(4) + 4);
+        let mut run_lengths = [0; 19];
+        for &c in &[
+            16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+        ][..listed]
+        {
+            run_lengths[c] = r.bits(3);
+        }
+        let mut lengths = Vec::new();
+        while lengths.len() < near + far {
+            let (value, times) = match r.symbol(&run_lengths) {
+                16 => (*lengths.last().unwrap(), 3 + r.bits(2)),
+                17 => (0, 3 + r.bits(3)),
+                18 => (0, 11 + r.bits(7)),
+                length => (length, 1),
+            };
+            lengths.extend(std::iter::repeat_n(value, times));
+        }
+        assert_eq!(lengths.len(), near + far);
+        loop {
+            let symbol = r.symbol(&lengths[..near]);
+            if symbol < 256 {
+                out.push(symbol as u8);
+                continue;
+            }
+            if symbol == 256 {
+                break;
+            }
+            let length = match symbol - 257 {
+                n @ 0..8 => n + 3,
+                28 => 258,
+                n => {
+                    let extra = n / 4 - 1;
+                    ((4 + n % 4) << extra) + 3 + r.bits(extra)
+                }
+            };
+            let distance = match r.symbol(&lengths[near..]) {
+                n @ 0..4 => n + 1,
+                n => {
+                    let extra = n / 2 - 1;
+                    ((2 + n % 2) << extra) + 1 + r.bits(extra)
+                }
+            };
+            for _ in 0..length {
+                out.push(out[out.len() - distance]);
+            }
+        }
+        if last {
+            break;
+        }
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in &out {
+        a = (a + u32::from(byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    let check = &stream[2 + r.at.div_ceil(8)..];
+    assert_eq!(check, (b << 16 | a).to_be_bytes(), "the checksum");
+    out
+}
+
+/// A PDF with its compressed streams written out plain, to read what is in
+/// it: no longer a valid file, since nothing is where its table says.
+pub fn unpacked(pdf: &[u8]) -> Vec<u8> {
+    const OPEN: &[u8] = b">>\nstream\n";
+    const CLOSE: &[u8] = b"\nendstream";
+    let mut out = Vec::new();
+    let mut rest = pdf;
+    while let Some(at) = rest.windows(OPEN.len()).position(|w| w == OPEN) {
+        let (head, body) = rest.split_at(at + OPEN.len());
+        out.extend_from_slice(head);
+        let head = String::from_utf8_lossy(head);
+        let length = head.rsplit("/Length ").next().unwrap();
+        let length: usize = length.split(' ').next().unwrap().parse().unwrap();
+        let dictionary = head.rsplit(" 0 obj\n").next().unwrap();
+        if dictionary.contains("/FlateDecode") {
+            out.extend(inflate(&body[..length]));
+        } else {
+            out.extend_from_slice(&body[..length]);
+        }
+        assert!(body[length..].starts_with(CLOSE), "the length is right");
+        rest = &body[length..];
+    }
+    out.extend_from_slice(rest);
+    out
+}

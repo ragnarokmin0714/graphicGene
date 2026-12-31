@@ -6,7 +6,7 @@ use graphicgene_core::geom::{Affine, BezPath, Point, Rect, Shape, Size};
 use graphicgene_core::node::{FillRule, LineCap, Node, NodeKind, Stroke};
 use graphicgene_core::paint::{ColorStop, Gradient, GradientKind, Paint};
 use graphicgene_core::session::{Picture, Session};
-use graphicgene_core::testing::TestFont;
+use graphicgene_core::testing::{TestFont, unpacked};
 use graphicgene_core::text::{TextNode, TextStyle};
 
 const RED: LinearRgba = LinearRgba::new(1.0, 0.0, 0.0, 1.0);
@@ -22,7 +22,7 @@ fn rect(session: &mut Session, r: Rect, fill: Option<Paint>) -> Node {
 }
 
 fn text(pdf: &[u8]) -> String {
-    String::from_utf8_lossy(pdf).into_owned()
+    String::from_utf8_lossy(&unpacked(pdf)).into_owned()
 }
 
 /// Every cross-reference entry points at its object, and the trailer at
@@ -214,9 +214,12 @@ fn a_jpeg_goes_in_as_it_is_and_a_png_as_its_pixels() {
         "the PNG's transparency as a soft mask"
     );
     assert!(s.contains("/SMask"));
-    // Unpremultiplied again: the half-transparent blue is full blue.
+    // Unpremultiplied again: the half-transparent blue is full blue. One
+    // row, as PNG's "left" filter has it: the second pixel less the first.
     assert!(
-        pdf.windows(6).any(|w| w == [255, 0, 0, 0, 0, 255]),
+        unpacked(&pdf)
+            .windows(7)
+            .any(|w| w == [1, 255, 0, 0, 1, 0, 255] || w == [0, 255, 0, 0, 0, 0, 255]),
         "the PNG's colours"
     );
     assert!(s.contains("2 0 0 -1 0 1 cm"), "rows run down the page");
@@ -260,6 +263,15 @@ fn poppler_prints_what_the_document_shows() {
         ],
     });
     rect(&mut session, Rect::new(0.0, 80.0, 100.0, 100.0), Some(band));
+    // Black fading out to the right over the red, turned a quarter: down.
+    let fading = Gradient::fading(GradientKind::Linear, LinearRgba::BLACK);
+    let mut fade = Node::vector("Fade", Rect::new(0.0, 0.0, 40.0, 20.0).to_path(0.1), None);
+    if let NodeKind::Vector(v) = &mut fade.kind {
+        v.fill = Some(Paint::Gradient(fading));
+    }
+    fade.common.transform =
+        Affine::translate((40.0, 30.0)) * Affine::rotate(std::f64::consts::FRAC_PI_2);
+    session.insert(fade).unwrap();
     session
         .place_image(
             Picture {
@@ -310,6 +322,21 @@ fn poppler_prints_what_the_document_shows() {
     assert!(r > 200 && b < 60, "the band starts red: {:?}", at(2, 90));
     let [r, _, b] = at(97, 90);
     assert!(r < 60 && b > 200, "and ends blue: {:?}", at(97, 90));
+    let [r, g, b] = at(30, 31);
+    assert!(
+        r < 20 && g == 0 && b == 0,
+        "the fade starts black: {:?}",
+        at(30, 31)
+    );
+    let [r, g, b] = at(30, 50);
+    assert!(
+        (110..145).contains(&r) && g == 0 && b == 0,
+        "half-way, half the red: {:?}",
+        at(30, 50)
+    );
+    let [r, ..] = at(30, 68);
+    assert!(r > 235, "and ends clear: {:?}", at(30, 68));
+    assert_eq!(at(10, 50), [255, 0, 0], "beside it, nothing changed");
     assert_eq!(at(65, 7), [0, 255, 0], "the picture's green pixel");
     let [r, g, b] = at(75, 7);
     assert!(
