@@ -1,8 +1,9 @@
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::doc::Document;
 use graphicgene_core::geom::{Affine, Rect, Shape};
-use graphicgene_core::node::Node;
+use graphicgene_core::node::{Brush, Node, NodeKind, Stroke};
 use graphicgene_render::{CpuRenderer, RenderScene, Renderer};
+use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 fn doc_with_rect() -> (Document, graphicgene_core::NodeId) {
@@ -148,4 +149,48 @@ fn every_artboard_is_a_page_under_the_artwork() {
     assert_eq!(pages.len(), 2);
     assert_eq!(pages[1], Rect::new(1000.0, 0.0, 1100.0, 50.0));
     assert!(scene.items.is_empty(), "a page is not an item");
+}
+
+/// Fitting a brush stroke's outline is too dear for every frame of a drag,
+/// or for every other stroke whenever one is added.
+#[test]
+fn a_brush_strokes_shape_is_made_again_only_when_it_changes() {
+    let (mut doc, id) = doc_with_rect();
+    let set = |doc: &mut Document, change: &dyn Fn(&mut Stroke)| {
+        if let NodeKind::Vector(v) = &mut doc.get_mut(id).unwrap().kind {
+            let stroke = v
+                .stroke
+                .get_or_insert(Stroke::solid(LinearRgba::BLACK, 4.0));
+            change(stroke);
+        }
+    };
+    set(&mut doc, &|s| s.brush = Some(Brush::CALLIGRAPHIC));
+    let mut scene = RenderScene::build(&doc).unwrap();
+    doc.take_changes();
+    let mut update = |doc: &mut Document| {
+        let changes = doc.take_changes();
+        scene.update(doc, &changes).unwrap();
+        scene.items[0].brushed.clone().unwrap()
+    };
+    let first = update(&mut doc);
+
+    doc.get_mut(id).unwrap().common.transform = Affine::translate((5.0, 5.0));
+    assert!(Arc::ptr_eq(&first, &update(&mut doc)), "moved");
+    set(&mut doc, &|s| s.color = LinearRgba::WHITE);
+    assert!(Arc::ptr_eq(&first, &update(&mut doc)), "recoloured");
+    let other = doc.insert_detached(Node::group("G"));
+    let root = doc.root();
+    doc.attach(other, root, 1).unwrap();
+    assert!(Arc::ptr_eq(&first, &update(&mut doc)), "one more layer");
+
+    set(&mut doc, &|s| s.width = 6.0);
+    let wider = update(&mut doc);
+    assert!(wider.bounding_box().width() > first.bounding_box().width() + 1.0);
+    set(&mut doc, &|s| s.brush = Some(Brush::TAPERED));
+    let tapered = update(&mut doc);
+    assert_ne!(*wider, *tapered);
+    if let NodeKind::Vector(v) = &mut doc.get_mut(id).unwrap().kind {
+        v.path = Rect::new(0.0, 0.0, 50.0, 10.0).to_path(0.1);
+    }
+    assert_ne!(*tapered, *update(&mut doc));
 }

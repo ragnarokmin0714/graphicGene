@@ -52,8 +52,10 @@ pub struct RenderItem {
     pub fill_rule: FillRule,
     pub stroke: Option<Stroke>,
     /// What a stroke drawn with a brush covers, filled non-zero in the
-    /// stroke's colour, in place of stroking `path`.
-    pub brushed: Option<BezPath>,
+    /// stroke's colour, in place of stroking `path`. Costs a fit of curves
+    /// to make, so it is shared with the item's next version while the
+    /// path, the width and the brush stay: a drag never makes it again.
+    pub brushed: Option<Arc<BezPath>>,
     /// A placed picture's pixels, drawn over `path`'s box in place of a
     /// fill. A picture whose pixels have not come yet has none, and is
     /// drawn as its box in `PICTURE_PENDING`.
@@ -99,6 +101,8 @@ pub struct RenderScene {
     index: HashMap<NodeId, usize>,
     /// Where each layer's node is in `layers`.
     layer_index: HashMap<NodeId, usize>,
+    /// During a rebuild, the items it replaces that had a `brushed` shape.
+    replaced: HashMap<NodeId, RenderItem>,
 }
 
 /// A node drawn into a buffer of its own, then composited onto what is
@@ -217,7 +221,12 @@ impl RenderScene {
     }
 
     fn rebuild(&mut self, doc: &Document) -> Result<()> {
-        self.items.clear();
+        self.replaced = self
+            .items
+            .drain(..)
+            .filter(|item| item.brushed.is_some())
+            .map(|item| (item.node, item))
+            .collect();
         self.index.clear();
         self.layers.clear();
         self.layer_index.clear();
@@ -229,7 +238,9 @@ impl RenderScene {
                 fill: LinearRgba::WHITE,
             })
             .collect();
-        self.visit(doc, doc.root(), Affine::IDENTITY, 1.0)
+        let visited = self.visit(doc, doc.root(), Affine::IDENTITY, 1.0);
+        self.replaced = HashMap::new();
+        visited
     }
 
     fn visit(
@@ -266,7 +277,8 @@ impl RenderScene {
             node.common.blend_mode
         };
 
-        if let Some(item) = item(doc, id, node, transform, opacity, blend) {
+        let before = self.replaced.get(&id);
+        if let Some(item) = item(doc, id, node, transform, opacity, blend, before) {
             self.index.insert(id, self.items.len());
             self.items.push(item);
         }
@@ -337,7 +349,8 @@ impl RenderScene {
         };
 
         let fresh = if visible {
-            item(doc, id, node, transform, opacity, blend)
+            let before = self.index.get(&id).map(|&i| &self.items[i]);
+            item(doc, id, node, transform, opacity, blend, before)
         } else {
             None
         };
@@ -479,7 +492,8 @@ fn ancestry(doc: &Document, id: NodeId) -> Result<(Affine, f32, bool)> {
 }
 
 /// What `node` draws itself, if anything: a vector's path, text's glyph
-/// outlines once the layout pass has set them, or a picture.
+/// outlines once the layout pass has set them, or a picture. `before` is
+/// what it drew last, for what can be kept.
 fn item(
     doc: &Document,
     id: NodeId,
@@ -487,6 +501,7 @@ fn item(
     transform: Affine,
     opacity: f32,
     blend_mode: BlendMode,
+    before: Option<&RenderItem>,
 ) -> Option<RenderItem> {
     let picture;
     let pending;
@@ -523,13 +538,9 @@ fn item(
         fill: fill.clone(),
         fill_rule,
         stroke,
-        brushed: stroke.filter(|s| s.brush.is_some()).map(|s| {
-            graphicgene_core::stroke::outline(
-                path,
-                &s,
-                graphicgene_core::stroke::drawing_accuracy(s.width),
-            )
-        }),
+        brushed: stroke
+            .filter(|s| s.brush.is_some())
+            .map(|s| brushed(path, &s, before)),
         image,
         coloured,
         paint_box,
@@ -537,4 +548,18 @@ fn item(
         blend_mode,
         bounds,
     })
+}
+
+/// What a stroke drawn with a brush covers: `before`'s, if the path, the
+/// width and the brush are still the same.
+fn brushed(path: &BezPath, stroke: &Stroke, before: Option<&RenderItem>) -> Arc<BezPath> {
+    if let Some(before) = before
+        && let (Some(kept), Some(last)) = (&before.brushed, before.stroke)
+        && (last.width, last.brush) == (stroke.width, stroke.brush)
+        && before.path == *path
+    {
+        return kept.clone();
+    }
+    let accuracy = graphicgene_core::stroke::drawing_accuracy(stroke.width);
+    Arc::new(graphicgene_core::stroke::outline(path, stroke, accuracy))
 }
