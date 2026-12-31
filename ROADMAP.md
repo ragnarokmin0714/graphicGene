@@ -185,17 +185,18 @@ still owed.
 
 Format 10 covers tracking, brushes and symbols.
 
-## v0.12 — towards components · in progress
+## v0.12 — towards components · done, `v0.12.0`
 
-Begun on 2027-01-01 with the quota left at Roger's word; the milestone's
-scope is still his to settle.
+Built on 2027-01-01, at Roger's word to go on with what quota was left: the
+first steps of Figma's half, on v0.11's symbols and the layout pass.
 
 | Item | What it needs |
 |---|---|
 | ~~Artboards that snap~~ | **Done 2027-01-01.** Drawing, moving and resizing one catch on layers, guides and other artboards. |
 | ~~A copy's own text and colours~~ | **Done 2027-01-01.** `NodeCommon::own`: a layer inside an instance keeps its text, or its fill and stroke, for itself — neither sent to the other instances nor taken from them — and takes theirs back when let go. Layers are matched between instances by name and kind (`symbols::matched`), so adding or reordering some does not mix up who keeps what. Format 11. Left out: keeping a size, a picture or whether a layer shows; variants. |
 | ~~Typed gaps~~ | **Done 2027-01-01.** Illustrator's Distribute Spacing: the space between each of the selected layers and the next, across and down, shown and set in the panel; the first stays. |
-| Auto layout | Next in line for Figma's half: a group that lays out its children in a row or a column, in the layout pass. |
+| ~~Auto layout, first form~~ | **Done 2027-01-01.** `GroupNode::stack`: a group keeps its layers in a row or a column, a set gap apart, lined up at either side or by their middles. Where they go is a function of their order, sizes and the setting, worked out by the layout pass (`stacks.rs`) and never journaled, so undo, fonts arriving and a symbol copy's own label need nothing special. Order is the layer panel's; dragging a layer past another changes it. Format 12. Left out: padding and a background that fits (a button growing with its label), layers that stretch to fill, wrapping, and rearranging live while a drag runs. |
+| ~~Dragging inside a group~~ | **Done 2027-01-01.** With the select tool a layer already picked inside a group is dragged itself, as in Figma, not its group. |
 
 ## Later
 
@@ -203,7 +204,7 @@ scope is still his to settle.
 |---|---|
 | GPU renderer | A second `Renderer` (`vello` or `wgpu`). The incremental scene and damage rects already suit a GPU backend. Pin `wgpu`; it breaks its API most releases. |
 | Raster layers | A `Raster` node kind, pixel buffers, real blend modes and linear compositing (below). Reachable only because colour is linear `f32` in the model. |
-| Components and auto layout | v0.11's symbols are the start: linked groups with contents of their own. Components add variants, and more an instance can keep of its own than v0.12's text and colours. Auto layout fills in the layout pass that already runs every frame. |
+| Components and auto layout | v0.11's symbols are the start: linked groups with contents of their own. Components add variants, and more an instance can keep of its own than v0.12's text and colours. Auto layout has its first form since v0.12; padding with a background that fits its contents comes next, then layers that stretch and wrap. |
 | Collaboration | A backend and a conflict model chosen then (a tree CRDT, or a server sequencer). The journal gives undo and replay, not merging. |
 
 ## Architectural debt

@@ -62,12 +62,15 @@ of Illustrator's everyday tools, is tagged `v0.11.0`: scissors, knife,
 join, flip, offset path and outline stroke; brush strokes; symbols;
 tracking and text to outlines; and what was owed — a list of artboards with
 handles to resize them, a caret drawn where the text field cannot show one,
-compressed PDFs with fading gradients.
+compressed PDFs with fading gradients. v0.12, towards components, is tagged
+`v0.12.0`: auto layout's first form (groups that keep their layers in a row
+or a column), symbol copies that keep text or colours of their own, typed
+gaps between layers, and artboard drags that snap.
 What is next, and the known architectural debt, is in `ROADMAP.md`.
 
 **Verified — the bar for any change:**
 
-- `cargo test --workspace` — 339 tests, including a randomized check that
+- `cargo test --workspace` — 345 tests, including a randomized check that
   incremental redraws equal full redraws pixel for pixel, through a zoomed
   view too
 - `cargo clippy --workspace --all-targets -- -D warnings`
@@ -192,7 +195,10 @@ document (arena) -> layout pass -> RenderScene (immutable snapshot) -> Renderer
 
 - The **layout pass** sets text: each text node's glyph outlines and box,
   redone when its content, its style or the fonts at hand change, and free
-  on a frame where none did. Figma-style auto layout will live there too.
+  on a frame where none did. Then it puts the layers of auto layout's groups
+  in place (`stacks.rs`), but for while a drag has them. Their places are
+  written unjournaled, so they must stay a function of order, sizes and the
+  group's `Stack` alone: anything else would not survive an undo.
   A view that reads what layout works out — the properties panel, the
   overlay — runs `Session::layout` first: React renders before the canvas
   draws, so waiting for the frame's layout shows last frame's sizes.
@@ -488,8 +494,8 @@ refuses a 5 rather than fill an even-odd shape's holes or meet a layer it
 does not know. Versions 6 to 9 (v0.8–v0.10) added blend modes, effects and
 clipping masks; text spans, weights, the user's fonts and text on a path;
 fixed-width text boxes; and several artboards; version 10 (v0.11) tracking,
-brushes and symbols; version 11 (v0.12) what a layer inside an instance
-keeps of its own — each documented at `FORMAT_VERSION`.
+brushes and symbols; versions 11 and 12 (v0.12) what a layer inside an
+instance keeps of its own, and groups that lay their layers out — each documented at `FORMAT_VERSION`.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,
@@ -525,7 +531,7 @@ The core modules in the order data flows: `doc` (arena + change log),
 `command` (journal), `session` (the rules), then what the session drives —
 `selection`, `hit`, `gesture`, `anchors`, `pen`, `path_edit`, `properties`,
 `layers`, `align`, `snap`, `appearance`, `clipboard`, `symbols` (run by
-`command`), `shape` (recipes), `pencil` (smoothing), `guides`, `image`
+`command`), `stacks` (auto layout, run by the layout pass), `shape` (recipes), `pencil` (smoothing), `guides`, `image`
 (placed pictures), `boolean` (Pathfinder's rules) — then `fonts` and
 `text`, and the outputs: `layout`, `stroke` (what a stroke covers, brushes
 included), `svg`, `pdf` with `flate`, `project`. `session/` splits the
@@ -627,10 +633,10 @@ Current shipped size, so regressions are visible rather than gradual:
 
 | Asset | Raw | Gzip |
 |---|---|---|
-| wasm (wasm-opt applied) | 1,545 KB | 614 KB |
+| wasm (wasm-opt applied) | 1,596 KB | 634 KB |
 | wasm: the SVG importer, fetched on first use | 539 KB | 238 KB |
 | wasm: Pathfinder's geometry, fetched on first use | 264 KB | 119 KB |
-| js (React + Radix + app) | 576 KB | 180 KB |
+| js (React + Radix + app) | 580 KB | 181 KB |
 | js chunk: Noto Sans TC's unicode ranges, fetched after start-up | 82 KB | 34 KB |
 | css (incl. tw-animate-css) | 49 KB | 9 KB |
 | font (Inter, latin subset) | 48 KB | — |
@@ -652,6 +658,7 @@ Pathfinder's boundary — its geometry is the module of its own above.
 v0.11 added 142 KB / 69 KB: cutting, joining and offsetting's rules,
 Outline Stroke, brush outlines with kurbo's curve fitting, symbols, the
 caret's cells and the deflate; the js grew 21 KB / 7 KB with their panels.
+v0.12 added 51 KB / 20 KB: auto layout, matching symbols' layers, and gaps.
 
 The browser fetches only the Inter subsets whose unicode-range the page uses,
 so the other subset files in `dist/` cost nothing unless that script appears.

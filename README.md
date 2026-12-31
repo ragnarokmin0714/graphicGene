@@ -10,7 +10,7 @@ them.
 
 **Try it:** <https://ragnarokmin0714.github.io/graphicGene/>
 
-> **Status: v0.11 preview.** The everyday tools of a vector editor are here:
+> **Status: v0.12 preview.** The everyday tools of a vector editor are here:
 >
 > - **Draw** shapes that keep their corners, sides and points editable,
 >   bezier paths, freehand lines, and brush strokes with a flat or tapering
@@ -21,7 +21,7 @@ them.
 > - **Look**: colours and gradients, dashes, blend modes, shadows, blur,
 >   clipping masks, placed pictures.
 > - **Arrange**: layers and groups, symbols whose copies follow each other,
->   several artboards, align and distribute, smart guides, rulers and a grid.
+>   rows and columns that keep themselves tidy, several artboards, align and distribute, smart guides, rulers and a grid.
 > - **Files**: autosave in the browser, project files, SVG in and out, and
 >   PNG and PDF out.
 >
@@ -68,6 +68,7 @@ them.
 | `Ctrl/⌘ C` `X` `V`, `Ctrl/⌘ D` or `J` | Copy, cut, paste — in place, into this document or another tab's — and duplicate (`Ctrl/⌘ Shift J` in Illustrator's shortcuts). In Illustrator's shortcuts `Ctrl/⌘ D` is Transform Again: the last move once more, copying again after an `Alt`-drag |
 | `Ctrl/⌘ F` `B` (Illustrator's) | Paste in front of or behind the selection, in place — what was last copied or pasted here |
 | `Ctrl/⌘ G`, `Ctrl/⌘ Shift G` | Group, ungroup |
+| `Shift A`: Auto layout | Keeps the selected layers in a row or a column, a set gap apart, in a group of their own. The Auto layout section picks the direction, the gap and how they line up. When one changes size, is hidden or removed, the others move up; drag one past another to change the order |
 | `F8`: Create symbol | Makes the selection a symbol. Copy it as often as you like: a change inside any copy — with Direct select, or in the layers panel — shows in all of them when the drag ends. Each keeps its own place, size, opacity and effects. With a layer inside a copy selected, *Only in this copy* lets it keep its text or its colours — a row of buttons with a label each — and take the others' back. The Symbol section selects every copy, or breaks a copy's link so it can go its own way |
 | Layers panel menu → Put text on path | With a text and a path selected, the text runs along the path, which goes — Illustrator's type on a path; the text's alignment slides it along. *Release text from path* sets it straight |
 | `Ctrl/⌘ 7`, `Ctrl/⌘ Alt 7` | Make a clipping mask — the topmost selected shape clips the rest, as in Illustrator — or release it; also in the layers panel's menu |
