@@ -52,7 +52,7 @@ use crate::snap::{Guide, SnapTo};
 
 pub use image::Picture;
 use text::TextEdit;
-pub use text::TextView;
+pub use text::{CaretStep, TextMarks, TextView};
 use tools::Route;
 pub use tools::{Grab, PEN_STROKE_WIDTH, Pointer, Tool};
 

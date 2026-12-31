@@ -37,8 +37,8 @@ use graphicgene_core::path_edit::PressOutcome;
 use graphicgene_core::properties::{FillKind, Properties, Property, Shared};
 use graphicgene_core::session::Picture;
 use graphicgene_core::session::{
-    Grab, LayerKind, Mode, Overlay, PEN_STROKE_WIDTH, PastePlace, Pointer, SelectOutcome, Session,
-    Tool,
+    CaretStep, Grab, LayerKind, Mode, Overlay, PEN_STROKE_WIDTH, PastePlace, Pointer,
+    SelectOutcome, Session, Tool,
 };
 use graphicgene_core::text::TextAlign;
 use graphicgene_core::view::{MAX_ZOOM, View};
@@ -944,6 +944,40 @@ impl Editor {
             .set_text_selection(start as usize, end as usize);
     }
 
+    /// The place in the text being typed that a press at screen `(x, y)`
+    /// means, by character; undefined when nothing is typed.
+    #[wasm_bindgen(js_name = textIndexAt)]
+    pub fn text_index_at(&mut self, x: f64, y: f64) -> Result<Option<u32>, JsError> {
+        let point = self.view.screen_to_document(Point::new(x, y));
+        let index = self.session.text_index_at(point).map_err(to_js)?;
+        Ok(index.map(|i| i as u32))
+    }
+
+    /// Where a caret at `index` goes for a key: "up", "down", "home" or
+    /// "end".
+    #[wasm_bindgen(js_name = textIndexFrom)]
+    pub fn text_index_from(&mut self, index: u32, step: &str) -> Result<Option<u32>, JsError> {
+        let step = match step {
+            "up" => CaretStep::Up,
+            "down" => CaretStep::Down,
+            "home" => CaretStep::LineStart,
+            "end" => CaretStep::LineEnd,
+            other => return Err(JsError::new(&format!("unknown caret step {other}"))),
+        };
+        let index = self
+            .session
+            .text_index_from(index as usize, step)
+            .map_err(to_js)?;
+        Ok(index.map(|i| i as u32))
+    }
+
+    /// Turn the selected texts into shapes: a group of paths each. False
+    /// with none selected.
+    #[wasm_bindgen(js_name = createOutlines)]
+    pub fn create_outlines(&mut self) -> Result<bool, JsError> {
+        self.session.create_outlines().map_err(to_js)
+    }
+
     /// What the text field holds now; drawn, not recorded.
     #[wasm_bindgen(js_name = previewText)]
     pub fn preview_text(&mut self, content: &str) -> Result<bool, JsError> {
@@ -1691,11 +1725,30 @@ fn overlay_json(overlay: &Overlay, to_screen: Affine) -> Value {
             "family": text.style.family,
             "size": text.style.size,
             "lineHeight": text.style.line_height,
+            "tracking": text.style.tracking,
             "align": align_name(text.style.align),
             "width": text.bounds.width(),
             "height": text.bounds.height(),
             "wrap": text.wrap,
         });
+        // What the field cannot show, already on the screen.
+        if let Some(marks) = &text.marks {
+            let to_screen = to_screen * text.transform;
+            let line = |&(a, b): &(Point, Point)| {
+                let (a, b) = (to_screen * a, to_screen * b);
+                [a.x, a.y, b.x, b.y]
+            };
+            let path = |p: &BezPath| {
+                let mut p = p.clone();
+                p.apply_affine(to_screen);
+                p.to_svg()
+            };
+            value["text"]["marks"] = json!({
+                "caret": line(&marks.caret),
+                "selection": path(&marks.selection),
+                "area": path(&marks.area),
+            });
+        }
     }
     value
 }
@@ -1793,6 +1846,7 @@ fn properties_json(p: &Properties) -> Value {
             "size": shared(text.size, |s| json!(s)),
             "weight": shared(text.weight, |w| json!(w)),
             "lineHeight": shared(text.line_height, |h| json!(h)),
+            "tracking": shared(text.tracking, |t| json!(t)),
             "align": shared(text.align, |a| json!(align_name(a))),
             "boxWidth": shared(text.width, |w| json!(w)),
         });
@@ -1913,6 +1967,7 @@ fn parse_property(change: &str) -> Result<Property, JsError> {
                 .ok_or_else(|| invalid("expected true or false"))?,
         ),
         "lineHeight" => Property::LineHeight(number()?),
+        "tracking" => Property::Tracking(number()?),
         "textAlign" => Property::TextAlign(match value.as_str() {
             Some("left") => TextAlign::Left,
             Some("center") => TextAlign::Center,

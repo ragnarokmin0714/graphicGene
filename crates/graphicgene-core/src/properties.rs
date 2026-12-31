@@ -109,6 +109,8 @@ pub struct TextProperties {
     pub size: Shared<f64>,
     pub weight: Shared<u16>,
     pub line_height: Shared<f64>,
+    /// Thousandths of the size added after each character.
+    pub tracking: Shared<f64>,
     pub align: Shared<TextAlign>,
     /// The boxes' fixed width, `Same(None)` when they grow with their text.
     pub width: Shared<Option<f64>>,
@@ -194,6 +196,8 @@ pub enum Property {
     FixedWidth(bool),
     /// A multiple of the font size.
     LineHeight(f64),
+    /// Room after each character, in thousandths of its size.
+    Tracking(f64),
     TextAlign(TextAlign),
     /// Rectangles' corner radius: one corner by index (top-left,
     /// top-right, bottom-right, bottom-left), or all four.
@@ -285,6 +289,7 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         )
         .unwrap_or(Shared::Same(texts[0].style.weight)),
         line_height: Shared::of(texts.iter().map(|t| t.style.line_height)).expect("some text"),
+        tracking: Shared::of(texts.iter().map(|t| t.style.tracking)).expect("some text"),
         align: Shared::of(texts.iter().map(|t| t.style.align)).expect("some text"),
         width: Shared::of(texts.iter().map(|t| t.width)).expect("some text"),
     });
@@ -735,7 +740,13 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
             })?;
         }
         Property::TextAlign(align) => text(doc, ids, |t| t.style.align = align)?,
-        Property::FontSize(_) | Property::LineHeight(_) => {}
+        Property::Tracking(tracking) if tracking.is_finite() => {
+            // Past -1000 every character would sit on the one before it.
+            text(doc, ids, |t| {
+                t.style.tracking = tracking.clamp(-900.0, 10_000.0)
+            })?;
+        }
+        Property::FontSize(_) | Property::LineHeight(_) | Property::Tracking(_) => {}
         Property::CornerRadius { corner, radius } => {
             let radius = length_or_zero(radius);
             recipes(doc, ids, |p| {

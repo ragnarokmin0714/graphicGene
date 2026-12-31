@@ -42,6 +42,16 @@ fn typing_carries_the_spans_along() {
 }
 
 #[test]
+fn typing_over_characters_takes_the_first_ones_style() {
+    let mut t = text("big small");
+    t.restyle(0, 3, &SpanChange::Size(200.0));
+    t.retext("huge small");
+    assert_eq!(spans(&t), [(0, 4)], "at the start, before other text");
+    t.retext("huge tiny");
+    assert_eq!(spans(&t), [(0, 4)], "and beside it");
+}
+
+#[test]
 fn neighbouring_spans_that_agree_are_one() {
     let mut t = text("abcdef");
     t.restyle(0, 2, &SpanChange::Size(50.0));

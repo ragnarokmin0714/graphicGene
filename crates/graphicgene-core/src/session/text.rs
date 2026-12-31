@@ -12,8 +12,9 @@ use crate::color::LinearRgba;
 use crate::command::Command;
 use crate::doc::StoredFont;
 use crate::error::{CoreError, Result};
-use crate::geom::{Affine, Point, Rect};
-use crate::node::{Node, NodeId, NodeKind};
+use crate::geom::{Affine, BezPath, Point, Rect, Shape};
+use crate::node::{Node, NodeCommon, NodeId, NodeKind};
+use crate::paint::Paint;
 use crate::text::{SpanChange, TextNode, TextSpan, TextStyle};
 
 use super::Session;
@@ -32,11 +33,23 @@ pub(super) struct TextEdit {
     original: String,
     original_spans: Vec<TextSpan>,
     /// The characters selected in the text field, `start..end`: what the
-    /// panel's size, weight and colour apply to while typing.
-    range: Option<(usize, usize)>,
+    /// panel's size, weight and colour apply to while typing. The caret,
+    /// when the two are the same.
+    selected: (usize, usize),
     /// The spans before the panel's previews began, to restore between
     /// them, as a property edit restores the nodes.
     span_base: Option<Vec<TextSpan>>,
+}
+
+/// A key that moves the caret by lines rather than characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaretStep {
+    Up,
+    Down,
+    /// Home.
+    LineStart,
+    /// End.
+    LineEnd,
 }
 
 /// The text being typed, for the shell's text field. Document space.
@@ -51,6 +64,22 @@ pub struct TextView {
     pub bounds: Rect,
     /// The box's fixed width, for the field to wrap at the same place.
     pub wrap: Option<f64>,
+    /// Set when the field cannot show the caret where the glyphs are.
+    pub marks: Option<TextMarks>,
+}
+
+/// The caret and the selection of text a platform's text field cannot set
+/// as the core does — along a curve, or in more than one size or weight —
+/// for the shell to draw itself. In the text's own space.
+#[derive(Debug, Clone)]
+pub struct TextMarks {
+    /// Its top and its foot, where the selection ends; shown with nothing
+    /// selected.
+    pub caret: (Point, Point),
+    /// The boxes of the characters selected; empty with none.
+    pub selection: BezPath,
+    /// Where a press means a place in the text.
+    pub area: BezPath,
 }
 
 impl Session {
@@ -127,6 +156,97 @@ impl Session {
             return Ok(false);
         }
         self.execute(Command::Batch(commands))?;
+        Ok(true)
+    }
+
+    /// Turn the selected texts — inside selected groups too — into shapes,
+    /// as Illustrator's Create Outlines does: each becomes a group in its
+    /// place, with its name and its look, holding a path for every glyph.
+    /// Text filled with a gradient becomes one path, since the gradient runs
+    /// across all of it. One undo step; false with no text selected that
+    /// draws anything.
+    pub fn create_outlines(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        self.layout()?;
+        let mut texts = Vec::new();
+        let mut within = crate::layers::roots(&self.document, self.selection.ids())?;
+        while let Some(id) = within.pop() {
+            match &self.document.get(id)?.kind {
+                NodeKind::Text(_) => texts.push(id),
+                _ => within.extend_from_slice(self.document.children_of(id)?),
+            }
+        }
+        let mut commands = Vec::new();
+        let mut became = BTreeMap::new();
+        for id in texts {
+            let node = self.document.get(id)?;
+            let NodeKind::Text(text) = &node.kind else {
+                continue;
+            };
+            let glyphs = crate::text::glyphs(&self.fonts, text);
+            if glyphs.is_empty() {
+                continue;
+            }
+            let characters: Vec<char> = text.content.chars().collect();
+            let shape = |name: String, path: BezPath, fill: Option<Paint>| {
+                let mut node = Node::vector(name, path, None);
+                if let NodeKind::Vector(vector) = &mut node.kind {
+                    vector.fill = fill;
+                }
+                node
+            };
+            let mut shapes = Vec::new();
+            let mut together = BezPath::new();
+            for glyph in glyphs {
+                if glyph.fill.is_none() && matches!(text.fill, Some(Paint::Gradient(_))) {
+                    together.extend(glyph.path);
+                } else {
+                    let name = characters[glyph.at].to_string();
+                    let fill = glyph.fill.or_else(|| text.fill.clone());
+                    shapes.push(shape(name, glyph.path, fill));
+                }
+            }
+            if !together.elements().is_empty() {
+                let name = layer_name(&text.content);
+                shapes.insert(0, shape(name, together, text.fill.clone()));
+            }
+            let mut group = Node::group("");
+            group.common = NodeCommon {
+                parent: None,
+                ..node.common.clone()
+            };
+            let parent = node.common.parent.unwrap_or(self.document.root());
+            let index = self
+                .document
+                .children_of(parent)?
+                .iter()
+                .position(|&c| c == id)
+                .unwrap_or(0);
+            let group = self.document.insert_detached(group);
+            for (i, shape) in shapes.into_iter().enumerate() {
+                let shape = self.document.insert_detached(shape);
+                self.document.attach(shape, group, i)?;
+            }
+            commands.push(Command::Detach { id });
+            commands.push(Command::Attach {
+                id: group,
+                parent,
+                index,
+            });
+            became.insert(id, group);
+        }
+        if commands.is_empty() {
+            return Ok(false);
+        }
+        let selected: Vec<NodeId> = self
+            .selection
+            .ids()
+            .iter()
+            .map(|id| *became.get(id).unwrap_or(id))
+            .collect();
+        self.execute(Command::Batch(commands))?;
+        self.selection.set(selected);
+        self.hover = None;
         Ok(true)
     }
 
@@ -231,7 +351,7 @@ impl Session {
             created: true,
             original: String::new(),
             original_spans: Vec::new(),
-            range: None,
+            selected: (0, 0),
             span_base: None,
         });
         Ok(id)
@@ -253,7 +373,10 @@ impl Session {
             created: false,
             original: text.content.clone(),
             original_spans: text.spans.clone(),
-            range: None,
+            selected: {
+                let end = text.content.chars().count();
+                (end, end)
+            },
             span_base: None,
         });
         self.selection.set([id]);
@@ -278,16 +401,56 @@ impl Session {
     /// change only them; with none, the whole text.
     pub fn set_text_selection(&mut self, start: usize, end: usize) {
         if let Some(edit) = &mut self.text_edit {
-            edit.range = (start < end).then_some((start, end));
+            edit.selected = (start, end.max(start));
         }
+    }
+
+    /// The place in the text being typed that a press at `point` means, on
+    /// the page: before which character. `None` when nothing is typed.
+    pub fn text_index_at(&mut self, point: Point) -> Result<Option<usize>> {
+        self.layout()?;
+        let Some((id, text)) = self.typed_text()? else {
+            return Ok(None);
+        };
+        let Some(layout) = &text.layout else {
+            return Ok(None);
+        };
+        let at = self.document.world_transform(id)?.inverse() * point;
+        Ok(Some(layout.index_at(at, text.curve.is_some())))
+    }
+
+    /// Where a caret before character `index` of the text being typed goes
+    /// for the up and down keys, Home and End.
+    pub fn text_index_from(&mut self, index: usize, step: CaretStep) -> Result<Option<usize>> {
+        self.layout()?;
+        let Some((_, text)) = self.typed_text()? else {
+            return Ok(None);
+        };
+        Ok(text.layout.as_ref().map(|layout| match step {
+            CaretStep::Up => layout.index_beside(index, false),
+            CaretStep::Down => layout.index_beside(index, true),
+            CaretStep::LineStart => layout.line_edge(index, false),
+            CaretStep::LineEnd => layout.line_edge(index, true),
+        }))
+    }
+
+    /// The text being typed.
+    fn typed_text(&self) -> Result<Option<(NodeId, &TextNode)>> {
+        let Some(edit) = &self.text_edit else {
+            return Ok(None);
+        };
+        Ok(match &self.document.get(edit.id)?.kind {
+            NodeKind::Text(text) => Some((edit.id, text)),
+            _ => None,
+        })
     }
 
     /// The selected characters and the text they are in, while typing with
     /// some selected.
     pub(super) fn text_range(&self) -> Option<(NodeId, usize, usize)> {
         let edit = self.text_edit.as_ref()?;
-        let (start, end) = edit.range?;
-        Some((edit.id, start, end))
+        let (start, end) = edit.selected;
+        (start < end).then_some((edit.id, start, end))
     }
 
     /// Show `change` on the selected characters, in place of the last one
@@ -399,6 +562,24 @@ impl Session {
         let NodeKind::Text(text) = &self.document.get(edit.id)?.kind else {
             return Ok(None);
         };
+        // A platform's field sets one straight run in one size and weight.
+        let beyond_field = text.curve.is_some()
+            || text
+                .spans
+                .iter()
+                .any(|s| s.size.is_some() || s.weight.is_some());
+        let marks = text.layout.as_ref().filter(|_| beyond_field).map(|layout| {
+            let (start, end) = edit.selected;
+            let caret = layout.cells[end.min(layout.cells.len() - 1)];
+            TextMarks {
+                caret: (caret.top, caret.bottom),
+                selection: layout.boxes(start, end),
+                area: match text.curve {
+                    Some(_) => layout.boxes(0, layout.cells.len()),
+                    None => layout.bounds.to_path(0.1),
+                },
+            }
+        });
         Ok(Some(TextView {
             id: edit.id,
             transform: self.document.world_transform(edit.id)?,
@@ -406,6 +587,7 @@ impl Session {
             style: text.style.clone(),
             bounds: text.bounds(),
             wrap: text.width.filter(|_| text.curve.is_none()),
+            marks,
         }))
     }
 

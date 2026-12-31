@@ -11,15 +11,15 @@
 //! `shape_line` when they matter, at 200–300 KB of gzipped wasm against
 //! this 41 KB; see ROADMAP.md.
 //!
-//! Lines break at newlines only, so a text box is as wide as its longest
-//! line. Each line box follows CSS — the line height split evenly above the
+//! Lines break at newlines, and in a box of a fixed width where the next
+//! word would not fit; otherwise the box is as wide as its longest line. Each line box follows CSS — the line height split evenly above the
 //! font's ascent and below its descent — so the page's editing overlay, a
 //! browser text field, lines up with what is drawn.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use kurbo::{Affine, BezPath, Point, Rect, Shape};
+use kurbo::{Affine, BezPath, ParamCurveNearest, Point, Rect, Shape, Vec2};
 use serde::{Deserialize, Serialize};
 use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
 use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
@@ -53,6 +53,14 @@ pub struct TextStyle {
     /// 100 to 900, as CSS's `font-weight`; written only when not regular.
     #[serde(default = "regular", skip_serializing_if = "is_regular")]
     pub weight: u16,
+    /// Room added after every character, in thousandths of its size, as
+    /// Illustrator's tracking; negative tightens. Written only when not 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tracking: f64,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 fn regular() -> u16 {
@@ -71,6 +79,7 @@ impl Default for TextStyle {
             line_height: 1.2,
             align: TextAlign::Left,
             weight: REGULAR,
+            tracking: 0.0,
         }
     }
 }
@@ -216,8 +225,9 @@ impl TextNode {
     }
 
     /// Take new content, carrying the spans over: what was typed takes the
-    /// style of the character before it — or after, at the start — as in
-    /// any text editor; what was deleted takes its spans with it. The
+    /// style of the character before it — or after, at the start — and what
+    /// was typed over others, the style of the first of them, as in any text
+    /// editor; what was deleted takes its spans with it. The
     /// change is found as the part between what the two share at each end.
     pub fn retext(&mut self, content: &str) {
         if self.spans.is_empty() {
@@ -237,7 +247,9 @@ impl TextNode {
             .count();
         let overrides = self.overrides();
         let typed = new.len() - prefix - suffix;
-        let like = if prefix > 0 {
+        let like = if prefix < old.len() - suffix {
+            overrides[prefix].clone()
+        } else if prefix > 0 {
             overrides[prefix - 1].clone()
         } else {
             overrides
@@ -263,6 +275,40 @@ impl TextNode {
     }
 }
 
+/// Where one character sits, in the node's own space: the edge a caret
+/// before it stands on, and how far it reaches from there. Along a curve
+/// both are turned with the glyph.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cell {
+    pub top: Point,
+    pub bottom: Point,
+    pub advance: Vec2,
+    /// The line it is on, counted from 0.
+    pub line: usize,
+}
+
+impl Cell {
+    /// An empty cell where this one ends.
+    fn after(self) -> Self {
+        Self {
+            top: self.top + self.advance,
+            bottom: self.bottom + self.advance,
+            advance: Vec2::ZERO,
+            ..self
+        }
+    }
+}
+
+/// One glyph by itself, in the node's own space, with its span's fill if
+/// it has one of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Glyph {
+    /// The character it is for, by its place in the content.
+    pub at: usize,
+    pub fill: Option<Paint>,
+    pub path: BezPath,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLayout {
     /// The outlines of the glyphs in the text's own fill, in the node's
@@ -276,9 +322,124 @@ pub struct TextLayout {
     /// by that weight: drawn in another weight or not at all. The app
     /// layer may fetch fonts that have them.
     pub missing: BTreeSet<(u16, char)>,
+    /// A cell for every character, and an empty one for the end: where a
+    /// caret stands before each.
+    pub cells: Vec<Cell>,
 }
 
 impl TextLayout {
+    /// The place in the text nearest `point` for a caret: on the line at
+    /// that height, or, along a curve, simply the nearest.
+    pub fn index_at(&self, point: Point, on_curve: bool) -> usize {
+        let line = self
+            .cells
+            .iter()
+            .filter(|c| point.y < c.bottom.y)
+            .map(|c| c.line)
+            .min()
+            .or_else(|| self.cells.last().map(|c| c.line));
+        let distance = |c: &Cell| {
+            if on_curve {
+                kurbo::Line::new(c.top, c.bottom)
+                    .nearest(point, 1e-6)
+                    .distance_sq
+            } else {
+                (c.top.x - point.x).abs()
+            }
+        };
+        self.cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| on_curve || Some(c.line) == line)
+            .min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
+            .map_or(0, |(i, _)| i)
+    }
+
+    /// The place a line above or below `index`, nearest across: what the up
+    /// and down keys move a caret to. The start or the end of the text past
+    /// its first or last line.
+    pub fn index_beside(&self, index: usize, down: bool) -> usize {
+        let last = self.cells.len().saturating_sub(1);
+        let Some(from) = self.cells.get(index) else {
+            return last;
+        };
+        let line = if down {
+            Some(from.line + 1)
+        } else {
+            from.line.checked_sub(1)
+        };
+        self.cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| Some(c.line) == line)
+            .min_by(|(_, a), (_, b)| {
+                (a.top.x - from.top.x)
+                    .abs()
+                    .total_cmp(&(b.top.x - from.top.x).abs())
+            })
+            .map_or(if down { last } else { 0 }, |(i, _)| i)
+    }
+
+    /// The start of `index`'s line, or its end: what Home and End move a
+    /// caret to. The end of a line that wraps is before the character that
+    /// ends it, since after it is the start of the next.
+    pub fn line_edge(&self, index: usize, end: bool) -> usize {
+        let line = self.cells.get(index).map(|c| c.line);
+        let mut on_line = self
+            .cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| Some(c.line) == line)
+            .map(|(i, _)| i);
+        let edge = if end {
+            on_line.next_back()
+        } else {
+            on_line.next()
+        };
+        edge.unwrap_or(index)
+    }
+
+    /// The boxes of characters `start..end`: what shows them selected. A
+    /// run of the same height on one straight line is one box.
+    pub fn boxes(&self, start: usize, end: usize) -> BezPath {
+        let mut path = BezPath::new();
+        let end = end.min(self.cells.len());
+        let mut run: Option<(Cell, Cell)> = None;
+        let mut draw = |(first, last): (Cell, Cell)| {
+            let after = last.after();
+            path.move_to(first.top);
+            path.line_to(after.top);
+            path.line_to(after.bottom);
+            path.line_to(first.bottom);
+            path.close_path();
+        };
+        for &cell in &self.cells[start.min(end)..end] {
+            if cell.advance == Vec2::ZERO {
+                continue;
+            }
+            match &mut run {
+                Some((first, last))
+                    if cell.line == first.line
+                        && cell.advance.y == 0.0
+                        && first.advance.y == 0.0
+                        && cell.top.y == first.top.y
+                        && cell.bottom.y == first.bottom.y =>
+                {
+                    *last = cell;
+                }
+                _ => {
+                    if let Some(done) = run.replace((cell, cell)) {
+                        draw(done);
+                    }
+                }
+            }
+        }
+        if let Some(done) = run {
+            draw(done);
+        }
+        path
+    }
+
     /// The box of every glyph, whatever its fill.
     pub fn ink_bounds(&self) -> Rect {
         self.coloured
@@ -290,22 +451,55 @@ impl TextLayout {
 
 /// Set `content` in `style` with the fonts at hand.
 pub fn layout(fonts: &Fonts, content: &str, style: &TextStyle) -> TextLayout {
-    layout_with(fonts, content, style, &[], None)
+    layout_with(fonts, content, style, &[], None, None)
 }
 
 /// Set a text node: its content in its style, character by character as
 /// its spans override it.
 pub fn layout_text(fonts: &Fonts, text: &TextNode) -> TextLayout {
+    lay_out(fonts, text, None)
+}
+
+/// A text node's glyphs one by one, where `layout_text` sets them: what
+/// turning text into shapes takes. Characters that draw nothing are left
+/// out.
+pub fn glyphs(fonts: &Fonts, text: &TextNode) -> Vec<Glyph> {
+    let mut each = Vec::new();
+    lay_out(fonts, text, Some(&mut each));
+    each.retain(|g| !g.path.elements().is_empty());
+    each
+}
+
+fn lay_out(fonts: &Fonts, text: &TextNode, each: Option<&mut Vec<Glyph>>) -> TextLayout {
     match &text.curve {
-        Some(curve) => layout_on_curve(fonts, text, curve),
+        Some(curve) => layout_on_curve(fonts, text, curve, each),
         None => layout_with(
             fonts,
             &text.content,
             &text.style,
             &text.overrides(),
             text.width.filter(|w| w.is_finite() && *w > 0.0),
+            each,
         ),
     }
+}
+
+/// `cells` with every gap — a character no font has, a control character —
+/// closed: an empty cell where the one before it ends, or where the next
+/// begins.
+fn filled(cells: Vec<Option<Cell>>, fallback: Cell) -> Vec<Cell> {
+    let mut before = cells.iter().flatten().next().map_or(fallback, |c| Cell {
+        advance: Vec2::ZERO,
+        ..*c
+    });
+    cells
+        .into_iter()
+        .map(|cell| {
+            let cell = cell.unwrap_or(before);
+            before = cell.after();
+            cell
+        })
+        .collect()
 }
 
 /// How closely a curve's length is measured, in document units.
@@ -315,15 +509,23 @@ const ARCLEN_ACCURACY: f64 = 1e-3;
 /// centred on its place along the curve's length and turned with it, its
 /// baseline on the curve. The alignment places the line along the curve;
 /// glyphs that would run off either end are not drawn.
-fn layout_on_curve(fonts: &Fonts, text: &TextNode, curve: &BezPath) -> TextLayout {
+fn layout_on_curve(
+    fonts: &Fonts,
+    text: &TextNode,
+    curve: &BezPath,
+    mut each: Option<&mut Vec<Glyph>>,
+) -> TextLayout {
     use kurbo::{ParamCurve, ParamCurveArclen};
     let style = &text.style;
     let overrides = text.overrides();
     let none = Overrides::default();
     let mut shaper = Shaper::new(fonts, &style.family);
+    let (ascent, descent) = shaper.metrics();
 
     // Each glyph, in order, at its place along the line.
     struct Placed {
+        at: usize,
+        size: f64,
         index: usize,
         glyph: GlyphId,
         x: f64,
@@ -356,8 +558,11 @@ fn layout_on_curve(fonts: &Fonts, text: &TextNode, curve: &BezPath) -> TextLayou
         {
             x += shaper.kerning(index, left, glyph) * scale;
         }
-        let advance = f64::from(shaper.faces[index].glyph_hor_advance(glyph).unwrap_or(0)) * scale;
+        let advance = f64::from(shaper.faces[index].glyph_hor_advance(glyph).unwrap_or(0)) * scale
+            + style.tracking / 1000.0 * size;
         placed.push(Placed {
+            at: i,
+            size,
             index,
             glyph,
             x,
@@ -403,19 +608,43 @@ fn layout_on_curve(fonts: &Fonts, text: &TextNode, curve: &BezPath) -> TextLayou
 
     let mut path = BezPath::new();
     let mut coloured: Vec<(Paint, BezPath)> = Vec::new();
+    let mut cells = vec![None; text.content.chars().count() + 1];
+    let cell = |frame: Affine, size: f64, advance: f64| {
+        let foot = frame * Point::ZERO;
+        Cell {
+            top: frame * Point::new(0.0, -ascent * size),
+            bottom: frame * Point::new(0.0, -descent * size),
+            advance: frame * Point::new(advance, 0.0) - foot,
+            line: 0,
+        }
+    };
+    let frame_at = |along: f64| {
+        let (point, angle) = at(along.clamp(0.0, total)).unwrap_or((Point::ZERO, 0.0));
+        Affine::translate(point.to_vec2()) * Affine::rotate(angle)
+    };
+    // Where the caret stands with nothing on the curve yet.
+    let fallback = cell(frame_at(start), style.size, 0.0);
     for glyph in placed {
         let Some((point, angle)) = at(start + glyph.x + glyph.advance / 2.0) else {
             continue;
         };
+        let frame = Affine::translate(point.to_vec2())
+            * Affine::rotate(angle)
+            * Affine::translate((-glyph.advance / 2.0, 0.0));
+        cells[glyph.at] = Some(cell(frame, glyph.size, glyph.advance));
         let mut outline = BezPath::new();
         let mut builder = Outline {
             path: &mut outline,
-            transform: Affine::translate(point.to_vec2())
-                * Affine::rotate(angle)
-                * Affine::translate((-glyph.advance / 2.0, 0.0))
-                * Affine::scale_non_uniform(glyph.scale, -glyph.scale),
+            transform: frame * Affine::scale_non_uniform(glyph.scale, -glyph.scale),
         };
         shaper.faces[glyph.index].outline_glyph(glyph.glyph, &mut builder);
+        if let Some(each) = each.as_deref_mut() {
+            each.push(Glyph {
+                at: glyph.at,
+                fill: glyph.fill.clone(),
+                path: outline.clone(),
+            });
+        }
         match glyph.fill {
             Some(fill) => match coloured.iter_mut().find(|(f, _)| *f == fill) {
                 Some((_, all)) => all.extend(outline),
@@ -429,6 +658,7 @@ fn layout_on_curve(fonts: &Fonts, text: &TextNode, curve: &BezPath) -> TextLayou
         coloured,
         bounds: Rect::ZERO,
         missing: shaper.missing,
+        cells: filled(cells, fallback),
     };
     let ink = layout.ink_bounds();
     let line = curve.bounding_box();
@@ -448,10 +678,21 @@ struct Line {
     width: f64,
     /// The largest size on it, which sets its height.
     size: f64,
+    /// To the end of everything on it, spaces included.
+    end: f64,
+    /// Each character's place in the content, and its x, advance and size.
+    places: Vec<(usize, f64, f64, f64)>,
+    /// The character the line ends before — a newline, or the end of the
+    /// text — when it is a paragraph's last.
+    ends_at: Option<usize>,
+    /// Its glyphs one by one, when they are asked for.
+    each: Vec<Glyph>,
 }
 
 /// A glyph shaped and placed along its paragraph.
 struct Placed {
+    /// Its character's place in the content.
+    at: usize,
     index: usize,
     glyph: GlyphId,
     c: char,
@@ -481,6 +722,7 @@ fn layout_with(
     style: &TextStyle,
     overrides: &[Overrides],
     wrap: Option<f64>,
+    mut each: Option<&mut Vec<Glyph>>,
 ) -> TextLayout {
     let mut shaper = Shaper::new(fonts, &style.family);
     // Vertical metrics come from the family's first face — or, lacking
@@ -521,9 +763,11 @@ fn layout_with(
                 }
                 _ => 0.0,
             };
-            let advance =
-                f64::from(shaper.faces[index].glyph_hor_advance(glyph).unwrap_or(0)) * scale;
+            let advance = f64::from(shaper.faces[index].glyph_hor_advance(glyph).unwrap_or(0))
+                * scale
+                + style.tracking / 1000.0 * size;
             placed.push(Placed {
+                at: i,
                 index,
                 glyph,
                 c,
@@ -541,11 +785,14 @@ fn layout_with(
             .and_then(|o| o.size)
             .unwrap_or(style.size);
         for range in breaks(&placed, wrap) {
-            let mut line = draw_line(&shaper, &placed[range]);
+            let mut line = draw_line(&shaper, &placed[range], each.is_some());
             if line.size == 0.0 {
                 line.size = if biggest > 0.0 { biggest } else { empty_size };
             }
             lines.push(line);
+        }
+        if let Some(last) = lines.last_mut() {
+            last.ends_at = Some(end);
         }
         start = end + 1;
     }
@@ -555,7 +802,8 @@ fn layout_with(
     let mut path = BezPath::new();
     let mut coloured: Vec<(Paint, BezPath)> = Vec::new();
     let mut y = 0.0;
-    for line in lines {
+    let mut cells = vec![None; chars.len() + 1];
+    for (row, line) in lines.into_iter().enumerate() {
         let height = line.size * style.line_height;
         let baseline = (height - (ascent - descent) * line.size) / 2.0 + ascent * line.size;
         let x = match style.align {
@@ -564,6 +812,26 @@ fn layout_with(
             TextAlign::Right => width - line.width,
         };
         let at = Affine::translate((x, y + baseline));
+        let cell = |from: f64, advance: f64, size: f64| Cell {
+            top: at * Point::new(from, -ascent * size),
+            bottom: at * Point::new(from, -descent * size),
+            advance: Vec2::new(advance, 0.0),
+            line: row,
+        };
+        let mut end_size = line.size;
+        for &(i, from, advance, size) in &line.places {
+            cells[i] = Some(cell(from, advance, size));
+            end_size = size;
+        }
+        if let Some(i) = line.ends_at {
+            cells[i] = Some(cell(line.end, 0.0, end_size));
+        }
+        if let Some(each) = each.as_deref_mut() {
+            each.extend(line.each.into_iter().map(|g| Glyph {
+                path: at * g.path,
+                ..g
+            }));
+        }
         path.extend(at * line.path);
         for (fill, glyphs) in line.coloured {
             match coloured.iter_mut().find(|(f, _)| *f == fill) {
@@ -578,6 +846,16 @@ fn layout_with(
         coloured,
         bounds: Rect::new(0.0, 0.0, width, y),
         missing: shaper.missing,
+        // The end of the text always has a cell, so there is one to copy.
+        cells: filled(
+            cells,
+            Cell {
+                top: Point::ZERO,
+                bottom: Point::new(0.0, style.size),
+                advance: Vec2::ZERO,
+                line: 0,
+            },
+        ),
     }
 }
 
@@ -621,12 +899,16 @@ fn breaks(placed: &[Placed], wrap: Option<f64>) -> Vec<std::ops::Range<usize>> {
 }
 
 /// One line's glyphs, drawn from x = 0 on its baseline.
-fn draw_line(shaper: &Shaper, glyphs: &[Placed]) -> Line {
+fn draw_line(shaper: &Shaper, glyphs: &[Placed], separate: bool) -> Line {
     let mut line = Line {
         path: BezPath::new(),
         coloured: Vec::new(),
         width: 0.0,
         size: 0.0,
+        end: 0.0,
+        places: Vec::with_capacity(glyphs.len()),
+        ends_at: None,
+        each: Vec::new(),
     };
     let mut x = 0.0;
     for (i, g) in glyphs.iter().enumerate() {
@@ -647,16 +929,32 @@ fn draw_line(shaper: &Shaper, glyphs: &[Placed]) -> Line {
             }
             None => &mut line.path,
         };
+        let transform = Affine::translate((x, 0.0)) * Affine::scale_non_uniform(g.scale, -g.scale);
         let mut outline = Outline {
             path: target,
-            transform: Affine::translate((x, 0.0)) * Affine::scale_non_uniform(g.scale, -g.scale),
+            transform,
         };
         shaper.faces[g.index].outline_glyph(g.glyph, &mut outline);
+        if separate {
+            let mut path = BezPath::new();
+            let mut outline = Outline {
+                path: &mut path,
+                transform,
+            };
+            shaper.faces[g.index].outline_glyph(g.glyph, &mut outline);
+            line.each.push(Glyph {
+                at: g.at,
+                fill: g.fill.clone(),
+                path,
+            });
+        }
+        line.places.push((g.at, x, g.advance, g.size));
         x += g.advance;
         if g.c != ' ' {
             line.width = x;
         }
     }
+    line.end = x;
     line
 }
 
@@ -859,6 +1157,7 @@ pub(crate) fn layout_key(fonts: &Fonts, text: &TextNode) -> u64 {
     text.style.line_height.to_bits().hash(&mut hasher);
     text.style.align.hash(&mut hasher);
     text.style.weight.hash(&mut hasher);
+    text.style.tracking.to_bits().hash(&mut hasher);
     text.width.map(f64::to_bits).hash(&mut hasher);
     if let Some(curve) = &text.curve {
         curve.to_svg().hash(&mut hasher);
