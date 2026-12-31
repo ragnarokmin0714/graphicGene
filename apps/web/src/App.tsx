@@ -10,7 +10,8 @@ import { Header } from "@/Header";
 import { type LayerActions, LayerPanel } from "@/LayerPanel";
 import { detectPlatform, type OpenedFile, type Platform } from "@/platform";
 import { type ArrangeActions, type PropertyActions, PropertiesPanel } from "@/PropertiesPanel";
-import { type Keymap, MOD, SHIFT, type Shortcut, useShortcuts, withOverrides } from "@/shortcuts";
+import { MOD, type Shortcut, useShortcuts, withOverrides } from "@/shortcuts";
+import { KeyLabelsProvider, labelsOf, MenuKey } from "@/keys";
 import {
   ContextMenuItem,
   ContextMenuSeparator,
@@ -154,6 +155,9 @@ export function App() {
         }
       },
       releaseText: () => run((editor) => editor.releaseTextFromPath()),
+      outlineText: () => {
+        if (run((editor) => editor.createOutlines()) === false) setNotice("Select text to turn into shapes");
+      },
       toggleVisible: () => run((editor) => editor.toggleVisible()),
       toggleLocked: () => run((editor) => editor.toggleLocked()),
       remove: () => run((editor) => editor.deleteSelection()),
@@ -607,11 +611,12 @@ export function App() {
       { id: "tool.artboard", key: "o", shift: true, run: () => changeTool("artboard") },
       // Illustrator's Fit All in Window.
       { id: "view.fitAll", code: "Digit0", mod: true, alt: true, run: () => run((editor) => editor.zoomToFitAll()) },
-      { id: "tool.rect", key: "r", run: () => changeTool("rect") },
-      { id: "tool.ellipse", key: "o", run: () => changeTool("ellipse") },
-      // Illustrator's letters for the same tools; free in both sets.
-      { id: "tool.rect", key: "m", run: () => changeTool("rect") },
-      { id: "tool.ellipse", key: "l", run: () => changeTool("ellipse") },
+      // Figma's letters and Illustrator's for the same tools, free in both
+      // sets; tooltips show the first, so the set's own comes first.
+      ...(keymap === "illustrator" ? (["ml", "ro"] as const) : (["ro", "ml"] as const)).flatMap(([rect, ellipse]) => [
+        { id: "tool.rect", key: rect, run: () => changeTool("rect") },
+        { id: "tool.ellipse", key: ellipse, run: () => changeTool("ellipse") },
+      ]),
       { id: "tool.pen", key: "p", run: () => changeTool("pen") },
       { id: "tool.pencil", key: "n", run: () => changeTool("pencil") },
       { id: "tool.line", key: "\\", code: "Backslash", run: () => changeTool("line") },
@@ -638,6 +643,7 @@ export function App() {
       })),
       // Photoshop's binding for the same thing.
       { id: "edit.duplicate", key: "j", mod: true, run: layerActions.duplicate },
+      { id: "text.outlines", key: "o", mod: true, shift: true, run: layerActions.outlineText },
       { id: "arrange.group", key: "g", mod: true, run: layerActions.group },
       { id: "arrange.ungroup", key: "g", mod: true, shift: true, run: layerActions.ungroup },
       // Illustrator's clipping mask keys, by position: Alt changes the character.
@@ -676,6 +682,7 @@ export function App() {
       { id: "file.exportSvg", key: "e", mod: true, shift: true, run: () => exportSvg() },
       ...arrows,
       // No keys of their own, as in Illustrator: the shortcuts page can give them some.
+      ...(["polygon", "star"] as const).map((shape) => ({ id: `tool.${shape}`, run: () => changeTool(shape) })),
       ...(["unite", "minusFront", "intersect", "exclude"] as const).map((how) => ({
         id: `path.${how}`,
         run: () => arrangeActions.onCombine(how),
@@ -684,9 +691,14 @@ export function App() {
   // The viewer's own keys in place of the ones they replaced.
   const { overrides, setOverrides } = useShortcutOverrides();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  useShortcuts(withOverrides(shortcuts, overrides, keymap), keymap);
+  const inForce = withOverrides(shortcuts, overrides, keymap);
+  useShortcuts(inForce, keymap);
+  // By content, so what shows a key re-renders only when a key changes.
+  const labels = JSON.stringify(labelsOf(inForce));
+  const keyLabels = useMemo(() => JSON.parse(labels) as Record<string, string>, [labels]);
 
   return (
+    <KeyLabelsProvider value={keyLabels}>
     <TooltipProvider delayDuration={400}>
       <div className="flex h-full flex-col">
         <Header
@@ -774,7 +786,6 @@ export function App() {
               menu={
                 <CanvasMenu
                   selected={selectionCount > 0}
-                  keymap={keymap}
                   onCut={() => void copyOut(true)}
                   onCopy={() => void copyOut(false)}
                   onPaste={() => void pasteIn()}
@@ -790,7 +801,6 @@ export function App() {
               onRedo={redo}
               canUndo={core?.canUndo ?? false}
               canRedo={core?.canRedo ?? false}
-              keymap={keymap}
             />
           </section>
           <PropertiesPanel
@@ -810,7 +820,6 @@ export function App() {
           artboard={artboard}
           zoom={zoom}
           viewActions={viewActions}
-          keymap={keymap}
           layerCount={layerCount}
           selectionCount={selectionCount}
           hint={hintFor(tool, mode)}
@@ -818,6 +827,7 @@ export function App() {
         />
       </div>
     </TooltipProvider>
+    </KeyLabelsProvider>
   );
 }
 
@@ -827,7 +837,6 @@ export function App() {
  */
 function CanvasMenu({
   selected,
-  keymap,
   onCut,
   onCopy,
   onPaste,
@@ -835,7 +844,6 @@ function CanvasMenu({
   onSelectAll,
 }: {
   selected: boolean;
-  keymap: Keymap;
   onCut: () => void;
   onCopy: () => void;
   onPaste: () => void;
@@ -858,46 +866,38 @@ function CanvasMenu({
       </ContextMenuItem>
       <ContextMenuItem disabled={!selected} onSelect={layers.duplicate}>
         Duplicate
-        <ContextMenuShortcut>
-          {MOD} {keymap === "illustrator" ? "J" : "D"}
-        </ContextMenuShortcut>
+        <MenuKey command="edit.duplicate" />
       </ContextMenuItem>
       <ContextMenuItem disabled={!selected} variant="destructive" onSelect={layers.remove}>
         Delete
-        <ContextMenuShortcut>Del</ContextMenuShortcut>
+        <MenuKey command="edit.delete" />
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem disabled={!selected} onSelect={layers.group}>
         Group
-        <ContextMenuShortcut>{MOD} G</ContextMenuShortcut>
+        <MenuKey command="arrange.group" />
       </ContextMenuItem>
       <ContextMenuItem disabled={!selected} onSelect={layers.ungroup}>
         Ungroup
-        <ContextMenuShortcut>
-          {MOD} {SHIFT} G
-        </ContextMenuShortcut>
+        <MenuKey command="arrange.ungroup" />
       </ContextMenuItem>
       <ContextMenuItem disabled={!selected} onSelect={layers.makeMask}>
         Make clipping mask
-        <ContextMenuShortcut>{MOD} 7</ContextMenuShortcut>
+        <MenuKey command="arrange.mask" />
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem disabled={!selected} onSelect={() => layers.arrange("front")}>
         Bring to front
-        <ContextMenuShortcut>
-          {MOD} {SHIFT} ]
-        </ContextMenuShortcut>
+        <MenuKey command="arrange.front" />
       </ContextMenuItem>
       <ContextMenuItem disabled={!selected} onSelect={() => layers.arrange("back")}>
         Send to back
-        <ContextMenuShortcut>
-          {MOD} {SHIFT} [
-        </ContextMenuShortcut>
+        <MenuKey command="arrange.back" />
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem onSelect={onSelectAll}>
         Select all
-        <ContextMenuShortcut>{MOD} A</ContextMenuShortcut>
+        <MenuKey command="edit.selectAll" />
       </ContextMenuItem>
     </>
   );

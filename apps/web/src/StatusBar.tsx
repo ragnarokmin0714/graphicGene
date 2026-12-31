@@ -6,10 +6,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { type Keymap, MOD, SHIFT } from "@/shortcuts";
+import { MenuKey } from "@/keys";
 
 /** The view: zoom, snapping, outlines, rulers and the grid — per-viewer settings, never saved. */
 export type ViewActions = {
@@ -35,7 +34,6 @@ type Props = {
   /** Screen pixels per document unit: 1 is 100%. */
   zoom: number;
   viewActions: ViewActions;
-  keymap: Keymap;
   layerCount: number;
   selectionCount: number;
   /** How to use the current tool or mode, when that is not obvious. */
@@ -47,7 +45,6 @@ export function StatusBar({
   artboard,
   zoom,
   viewActions,
-  keymap,
   layerCount,
   selectionCount,
   hint,
@@ -59,7 +56,7 @@ export function StatusBar({
         {artboard.width} × {artboard.height} px
       </span>
       <span aria-hidden="true" className="bg-border h-3 w-px" />
-      <ViewMenu zoom={zoom} actions={viewActions} keymap={keymap} />
+      <ViewMenu zoom={zoom} actions={viewActions} />
       <span aria-hidden="true" className="bg-border h-3 w-px" />
       <span>
         {layerCount} {layerCount === 1 ? "layer" : "layers"}
@@ -85,8 +82,7 @@ export function StatusBar({
   );
 }
 
-function ViewMenu({ zoom, actions, keymap }: { zoom: number; actions: ViewActions; keymap: Keymap }) {
-  const illustrator = keymap === "illustrator";
+function ViewMenu({ zoom, actions }: { zoom: number; actions: ViewActions }) {
   // Below 10%, a decimal keeps small zooms from all reading "0%" or "1%".
   const percent = zoom < 0.1 ? (zoom * 100).toFixed(1) : String(Math.round(zoom * 100));
   return (
@@ -103,42 +99,42 @@ function ViewMenu({ zoom, actions, keymap }: { zoom: number; actions: ViewAction
       <DropdownMenuContent side="top" align="start" className="min-w-44">
         <DropdownMenuItem onSelect={actions.zoomIn}>
           Zoom in
-          <DropdownMenuShortcut>{MOD} +</DropdownMenuShortcut>
+          <MenuKey command="view.zoomIn" />
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={actions.zoomOut}>
           Zoom out
-          <DropdownMenuShortcut>{MOD} −</DropdownMenuShortcut>
+          <MenuKey command="view.zoomOut" />
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={actions.zoomTo100}>
           Zoom to 100%
-          <DropdownMenuShortcut>{MOD} {illustrator ? "1" : "0"}</DropdownMenuShortcut>
+          <MenuKey command="view.zoom100" />
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={actions.zoomToFit}>
           Zoom to fit
-          <DropdownMenuShortcut>{illustrator ? `${MOD} 0` : `${SHIFT} 1`}</DropdownMenuShortcut>
+          <MenuKey command="view.fit" />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {/* Hold Ctrl (⌘) during a drag to skip snapping just that once. */}
         <DropdownMenuCheckboxItem checked={actions.snapping} onCheckedChange={actions.toggleSnapping}>
           Snap to layers
-          <DropdownMenuShortcut>{MOD} U</DropdownMenuShortcut>
+          <MenuKey command="view.snapping" />
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem checked={actions.gridSnap} onCheckedChange={actions.toggleGridSnap}>
           Snap to grid
-          <DropdownMenuShortcut>{MOD} {SHIFT} '</DropdownMenuShortcut>
+          <MenuKey command="view.gridSnap" />
         </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
         <DropdownMenuCheckboxItem checked={actions.rulers} onCheckedChange={actions.toggleRulers}>
           Rulers
-          <DropdownMenuShortcut>{illustrator ? `${MOD} R` : `${SHIFT} R`}</DropdownMenuShortcut>
+          <MenuKey command="view.rulers" />
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem checked={actions.grid} onCheckedChange={actions.toggleGrid}>
           Grid
-          <DropdownMenuShortcut>{MOD} '</DropdownMenuShortcut>
+          <MenuKey command="view.grid" />
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem checked={actions.outline} onCheckedChange={actions.toggleOutline}>
           Outlines
-          {illustrator && <DropdownMenuShortcut>{MOD} Y</DropdownMenuShortcut>}
+          <MenuKey command="view.outline" />
         </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>

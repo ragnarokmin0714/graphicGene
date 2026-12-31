@@ -17,12 +17,11 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
-  ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import type { Arrangement, DropPlace, LayerRow } from "@/editor";
-import { ALT, MOD, SHIFT } from "@/shortcuts";
+import { MenuKey } from "@/keys";
 
 /** What the panel asks of the core; each is one undo step, except selecting. */
 export type LayerActions = {
@@ -42,6 +41,8 @@ export type LayerActions = {
   /** The selected text runs along the selected path. */
   textOnPath: () => void;
   releaseText: () => void;
+  /** The selected texts become shapes. */
+  outlineText: () => void;
   toggleVisible: () => void;
   toggleLocked: () => void;
   remove: () => void;
@@ -264,57 +265,53 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
                 <ContextMenuItem onSelect={() => setRenaming(layer.id)}>Rename</ContextMenuItem>
                 <ContextMenuItem onSelect={actions.duplicate}>
                   Duplicate
-                  <ContextMenuShortcut>{MOD} D</ContextMenuShortcut>
+                  <MenuKey command="edit.duplicate" />
                 </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={actions.group}>
                   Group selection
-                  <ContextMenuShortcut>{MOD} G</ContextMenuShortcut>
+                  <MenuKey command="arrange.group" />
                 </ContextMenuItem>
                 <ContextMenuItem disabled={!canUngroup} onSelect={actions.ungroup}>
                   Ungroup
-                  <ContextMenuShortcut>
-                    {MOD} {SHIFT} G
-                  </ContextMenuShortcut>
+                  <MenuKey command="arrange.ungroup" />
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={actions.makeMask}>
                   Make clipping mask
-                  <ContextMenuShortcut>{MOD} 7</ContextMenuShortcut>
+                  <MenuKey command="arrange.mask" />
                 </ContextMenuItem>
                 <ContextMenuItem disabled={!canRelease} onSelect={actions.releaseMask}>
                   Release clipping mask
-                  <ContextMenuShortcut>
-                    {MOD} {ALT} 7
-                  </ContextMenuShortcut>
+                  <MenuKey command="arrange.unmask" />
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={actions.textOnPath}>Put text on path</ContextMenuItem>
                 <ContextMenuItem onSelect={actions.releaseText}>Release text from path</ContextMenuItem>
+                <ContextMenuItem onSelect={actions.outlineText}>
+                  Create outlines
+                  <MenuKey command="text.outlines" />
+                </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={() => actions.arrange("forward")}>
                   Bring forward
-                  <ContextMenuShortcut>{MOD} ]</ContextMenuShortcut>
+                  <MenuKey command="arrange.forward" />
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={() => actions.arrange("backward")}>
                   Send backward
-                  <ContextMenuShortcut>{MOD} [</ContextMenuShortcut>
+                  <MenuKey command="arrange.backward" />
                 </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={actions.toggleVisible}>
                   {layer.visible ? "Hide" : "Show"}
-                  <ContextMenuShortcut>
-                    {MOD} {SHIFT} H
-                  </ContextMenuShortcut>
+                  <MenuKey command="arrange.visible" />
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={actions.toggleLocked}>
                   {layer.locked ? "Unlock" : "Lock"}
-                  <ContextMenuShortcut>
-                    {MOD} {SHIFT} L
-                  </ContextMenuShortcut>
+                  <MenuKey command="arrange.locked" />
                 </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem variant="destructive" onSelect={actions.remove}>
                   Delete
-                  <ContextMenuShortcut>Del</ContextMenuShortcut>
+                  <MenuKey command="edit.delete" />
                 </ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>

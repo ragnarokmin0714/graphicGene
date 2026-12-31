@@ -14,7 +14,8 @@ import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconButton } from "@/IconButton";
 import { Logo } from "@/Logo";
-import { type Keymap, MOD, SHIFT } from "@/shortcuts";
+import { MenuKey } from "@/keys";
+import type { Keymap } from "@/shortcuts";
 import { ThemeMenu } from "@/ThemeMenu";
 
 type Props = {
@@ -77,9 +78,9 @@ export function Header({
           label="Open project or SVG"
           icon={<FolderOpen />}
           onClick={onOpen}
-          shortcut={[MOD, "O"]}
+          command="file.open"
         />
-        <IconButton label="Place image" icon={<ImagePlus />} onClick={onPlace} shortcut={[MOD, SHIFT, "P"]} />
+        <IconButton label="Place image" icon={<ImagePlus />} onClick={onPlace} command="file.place" />
         <IconButton
           label={desktop ? "Save project file as…" : "Download project file"}
           icon={<FileDown />}
@@ -105,9 +106,7 @@ export function Header({
           <DropdownMenuContent align="end" className="min-w-52">
             <DropdownMenuItem onSelect={() => onExportSvg(selection, all)}>
               SVG
-              <DropdownMenuShortcut>
-                {MOD} {SHIFT} E
-              </DropdownMenuShortcut>
+              <MenuKey command="file.exportSvg" />
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onExportPdf(selection)}>
               PDF

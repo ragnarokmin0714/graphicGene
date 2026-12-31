@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { resolveBackdrop } from "@/backdrop";
 import { Canvas } from "@/Canvas";
@@ -444,6 +444,32 @@ export function Stage({ editor, revision, run, tool, nextFill, view, menu }: Pro
   );
 }
 
+/** Characters before UTF-16 place `at`, and the other way round: the core counts characters, a field UTF-16 units. */
+const characters = (value: string, at: number) => Array.from(value.slice(0, at)).length;
+const utf16 = (value: string, index: number) => Array.from(value).slice(0, index).join("").length;
+
+/** The keys that move a caret by lines, which only the core knows once it draws the caret. */
+const LINE_KEYS: Record<string, "up" | "down" | "home" | "end"> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  Home: "home",
+  End: "end",
+};
+
+/** The word around UTF-16 place `at` in `value`, as the browser divides the language. */
+function wordAt(value: string, at: number): [number, number] {
+  for (const { segment, index } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(value)) {
+    if (at < index + segment.length) return [index, index + segment.length];
+  }
+  return [value.length, value.length];
+}
+
+/** The paragraph around UTF-16 place `at`. */
+function paragraphAt(value: string, at: number): [number, number] {
+  const end = value.indexOf("\n", at);
+  return [value.lastIndexOf("\n", at - 1) + 1, end < 0 ? value.length : end];
+}
+
 /**
  * Where text is typed: a browser text field over the text box, because that
  * is where input methods for Chinese and every other language live.
@@ -454,6 +480,12 @@ export function Stage({ editor, revision, run, tool, nextFill, view, menu }: Pro
  * font, size and line height so its caret sits where the core draws. It
  * does not scroll, and has room to spare on the side the text grows
  * towards, so a keystroke never shifts it before the core catches up.
+ *
+ * Text along a curve, or in mixed sizes, no field can set. Then the core
+ * says where the caret and the selection are (`text.marks`) and this draws
+ * them, with the field — still where the typing goes — shrunk to nothing at
+ * the caret, where an input method opens its window. Presses and the keys
+ * that move by lines ask the core for the place they mean.
  */
 function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
   const field = useRef<HTMLTextAreaElement>(null);
@@ -469,38 +501,83 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
     });
     return () => cancelAnimationFrame(again);
   }, []);
+  const { marks } = text;
   useLayoutEffect(() => {
     const element = field.current;
-    if (element) element.scrollLeft = element.scrollTop = 0;
+    // Shrunk to the caret, the field scrolls to keep its own there.
+    if (element && !marks) element.scrollLeft = element.scrollTop = 0;
   });
   // What is selected is what the panel's size, weight and colour change.
   // Listened for natively, on everything that can move it: React's
   // onSelect is pieced together from other events. The field counts UTF-16
   // units; the core, characters.
   const reported = useRef("");
+  const report = useCallback(() => {
+    const element = field.current;
+    if (!element) return;
+    const { value, selectionStart, selectionEnd } = element;
+    const [start, end] = [characters(value, selectionStart), characters(value, selectionEnd)];
+    if (reported.current === `${start} ${end}`) return;
+    reported.current = `${start} ${end}`;
+    run((ed) => ed.setTextSelection(start, end));
+  }, [run]);
   useEffect(() => {
     const element = field.current;
     if (!element) return;
-    const report = () => {
-      const { value, selectionStart, selectionEnd } = element;
-      const at = (i: number) => Array.from(value.slice(0, i)).length;
-      const [start, end] = [at(selectionStart), at(selectionEnd)];
-      if (reported.current === `${start} ${end}`) return;
-      reported.current = `${start} ${end}`;
-      run((ed) => ed.setTextSelection(start, end));
-    };
     const events = ["select", "selectionchange", "keyup", "pointerup", "input"];
     for (const type of events) element.addEventListener(type, report);
     return () => {
       for (const type of events) element.removeEventListener(type, report);
     };
-  }, [run]);
+  }, [report]);
+
+  /** Select from `anchor` to `head`, UTF-16 places, the caret at `head`. */
+  const select = (anchor: number, head: number) => {
+    field.current?.setSelectionRange(
+      Math.min(anchor, head),
+      Math.max(anchor, head),
+      head < anchor ? "backward" : "forward",
+    );
+    // The event for it comes later; the caret should not.
+    report();
+  };
+  /** The end of the selection that stays put, and the one that moves. */
+  const ends = (element: HTMLTextAreaElement): [number, number] =>
+    element.selectionDirection === "backward"
+      ? [element.selectionEnd, element.selectionStart]
+      : [element.selectionStart, element.selectionEnd];
+  /** The UTF-16 place a press means, by the core's layout. */
+  const placeOf = (event: React.MouseEvent<SVGElement>): number | null => {
+    const p = toScreen(event.currentTarget.closest<HTMLElement>("[data-viewport]"), event);
+    const index = run((ed) => ed.textIndexAt(p));
+    const value = field.current?.value;
+    return index == null || value === undefined ? null : utf16(value, index);
+  };
+  /** Where the press being dragged began. */
+  const pressed = useRef<number | null>(null);
 
   const line = text.size * text.lineHeight;
   // A fixed-width box wraps where the core wraps: no room to spare beside it.
   const slack = text.wrap === null ? text.size * 2 : 0;
   const shift = text.align === "left" ? 0 : text.align === "center" ? -slack / 2 : -slack;
+  const place: React.CSSProperties = marks
+    ? {
+        left: marks.caret[0],
+        top: Math.min(marks.caret[1], marks.caret[3]),
+        width: 2,
+        height: Math.max(1, Math.hypot(marks.caret[2] - marks.caret[0], marks.caret[3] - marks.caret[1])),
+        opacity: 0,
+        pointerEvents: "none",
+        whiteSpace: "pre",
+      }
+    : {
+        width: (text.wrap ?? text.width) + slack,
+        height: text.height + line,
+        transform: `matrix(${text.matrix.join(",")}) translateX(${shift}px)`,
+        transformOrigin: "0 0",
+      };
   return (
+    <>
     <textarea
       ref={field}
       aria-label="Text"
@@ -510,14 +587,13 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
       className={`caret-primary selection:bg-primary/25 absolute top-0 left-0 m-0 resize-none overflow-hidden border-0 bg-transparent p-0 text-transparent outline-none ${text.wrap === null ? "whitespace-pre" : "whitespace-pre-wrap break-words"}`}
       // Geometry from the core, so inline: the text box's place on screen.
       style={{
-        width: (text.wrap ?? text.width) + slack,
-        height: text.height + line,
-        transform: `matrix(${text.matrix.join(",")}) translateX(${shift}px)`,
-        transformOrigin: "0 0",
+        ...place,
         fontFamily: `"${text.family}", "${FALLBACK}"`,
         fontSize: text.size,
         lineHeight: `${line}px`,
         textAlign: text.align,
+        // After every character, the last too, as the core adds it.
+        letterSpacing: text.tracking ? `${text.tracking / 1000}em` : undefined,
         fontKerning: "normal",
         // The core draws no ligatures, so the field's caret must not expect them.
         fontVariantLigatures: "none",
@@ -536,6 +612,16 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
           event.preventDefault();
           run((ed) => ed.escape());
         }
+        const step = LINE_KEYS[event.key];
+        if (marks && step && !event.nativeEvent.isComposing && !(event.ctrlKey || event.metaKey || event.altKey)) {
+          event.preventDefault();
+          const element = event.currentTarget;
+          const [anchor, head] = ends(element);
+          const to = run((ed) => ed.textIndexFrom(characters(element.value, head), step));
+          if (to == null) return;
+          const at = utf16(element.value, to);
+          select(event.shiftKey ? anchor : at, at);
+        }
         // Bold, as in every editor: the selection's, or the whole text's.
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") {
           event.preventDefault();
@@ -546,6 +632,67 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
         }
       }}
     />
+    {marks && (
+      <svg className="pointer-events-none absolute inset-0 overflow-visible" width="100%" height="100%" aria-hidden="true">
+        <path
+          data-testid="text-area"
+          d={marks.area}
+          fill="transparent"
+          style={{ pointerEvents: "all", cursor: "text" }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            if (event.button !== 0) return;
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            } catch {
+              // Already up: a click, with nothing to follow.
+            }
+          }}
+          onMouseDown={(event) => {
+            event.stopPropagation();
+            // The field keeps the focus, so the typing goes on.
+            event.preventDefault();
+            const element = field.current;
+            const at = placeOf(event);
+            if (event.button !== 0 || !element || at === null) return;
+            pressed.current = null;
+            if (event.detail === 2) select(...wordAt(element.value, at));
+            else if (event.detail > 2) select(...paragraphAt(element.value, at));
+            else {
+              pressed.current = event.shiftKey ? ends(element)[0] : at;
+              select(pressed.current, at);
+            }
+          }}
+          onPointerMove={(event) => {
+            if (pressed.current === null) return;
+            const at = placeOf(event);
+            if (at !== null) select(pressed.current, at);
+          }}
+          onPointerUp={() => {
+            pressed.current = null;
+          }}
+          onPointerCancel={() => {
+            pressed.current = null;
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+        />
+        <path data-testid="text-selection" d={marks.selection} className="fill-primary/25" />
+        {!marks.selection && (
+          <line
+            // A new place starts the blink over, lit.
+            key={marks.caret.join(" ")}
+            data-testid="caret"
+            x1={marks.caret[0]}
+            y1={marks.caret[1]}
+            x2={marks.caret[2]}
+            y2={marks.caret[3]}
+            strokeWidth={1.5}
+            className="stroke-primary animate-caret"
+          />
+        )}
+      </svg>
+    )}
+    </>
   );
 }
 

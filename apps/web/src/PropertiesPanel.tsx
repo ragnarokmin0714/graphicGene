@@ -307,6 +307,14 @@ function Sections({
               step={0.05}
               {...field((lineHeight: number) => ({ lineHeight }))}
             />
+            <NumberField
+              name="Tracking"
+              label="VA"
+              value={p.text.tracking}
+              step={10}
+              precision={0}
+              {...field((tracking: number) => ({ tracking }))}
+            />
           </div>
           <Segmented
             label="Text alignment"

@@ -114,6 +114,8 @@ export type Properties = {
     /** 400 regular, 700 bold. */
     weight: number | Mixed;
     lineHeight: number | Mixed;
+    /** Room after each character, in thousandths of its size. */
+    tracking: number | Mixed;
     align: TextAlign | Mixed;
     /** The boxes' fixed width; null when they grow with their text. */
     boxWidth: number | null | Mixed;
@@ -167,6 +169,7 @@ export type PropertyChange =
   | { fontSize: number }
   /** A multiple of the font size. */
   | { lineHeight: number }
+  | { tracking: number }
   | { textAlign: TextAlign }
   /** All four corners, or one by index: top-left, top-right, bottom-right, bottom-left. */
   | { cornerRadius: number | { corner: number; radius: number } }
@@ -224,12 +227,27 @@ export type TextOverlay = {
   size: number;
   /** A multiple of the size. */
   lineHeight: number;
+  /** In thousandths of the size. */
+  tracking: number;
   align: TextAlign;
   /** The text box, in its own units. */
   width: number;
   height: number;
   /** A fixed-width box's width, which the field wraps at too; null when it grows. */
   wrap: number | null;
+  /**
+   * Set when a text field cannot show the caret where the glyphs are —
+   * along a curve, or in mixed sizes — so the page draws it. In screen
+   * pixels already.
+   */
+  marks?: {
+    /** Where the selection ends: the top of the caret, then its foot. */
+    caret: readonly [number, number, number, number];
+    /** SVG path data: the boxes of the characters selected; empty with none. */
+    selection: string;
+    /** SVG path data: where a press means a place in the text. */
+    area: string;
+  };
 };
 
 /** What the overlay draws, in screen pixels. */
@@ -782,12 +800,27 @@ export class EditorHandle {
     return JSON.parse(this.inner.missingGlyphs()) as { family: string; weight: number; chars: string }[];
   }
 
-  /** What the text field holds now; drawn, not recorded. */
+  /** The place in the text being typed that a press means, by character. */
+  textIndexAt(p: Point): number | null {
+    return this.inner.textIndexAt(p[0], p[1]) ?? null;
+  }
+
+  /** Where a caret at `index` goes for a key that moves by lines. */
+  textIndexFrom(index: number, step: "up" | "down" | "home" | "end"): number | null {
+    return this.inner.textIndexFrom(index, step) ?? null;
+  }
+
+  /** Turn the selected texts into shapes, a group of paths each; false with none selected. */
+  createOutlines(): boolean {
+    return this.inner.createOutlines();
+  }
+
   /** The characters selected in the text field, counted in characters: what the panel styles while typing. */
   setTextSelection(start: number, end: number): void {
     this.inner.setTextSelection(start, end);
   }
 
+  /** What the text field holds now; drawn, not recorded. */
   previewText(content: string): boolean {
     return this.inner.previewText(content);
   }

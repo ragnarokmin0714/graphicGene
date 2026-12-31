@@ -79,7 +79,12 @@ class Editor {
       return canvas && canvas.width > 300 && document.querySelector("[data-artboard]");
     });
     // At 100% artboard points are whole pixels, in every engine.
-    await this.key(`${MOD}+Digit0`);
+    // Pressed until it takes: the page may still be starting.
+    for (let i = 0; i < 20; i++) {
+      await this.key(`${MOD}+Digit0`);
+      if ((await this.page.locator("[data-viewport]").getAttribute("data-view"))?.startsWith("1 ")) break;
+      await this.page.waitForTimeout(100);
+    }
     await this.page.waitForFunction(() => {
       const canvas = document.querySelector("canvas");
       return canvas.getContext("2d").getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[0] === 255;
@@ -205,6 +210,26 @@ class Editor {
     );
   }
 
+  /** The rightmost dark pixel in an artboard rectangle, in viewport pixels. */
+  async inkRight(x0, y0, x1, y1) {
+    return this.page.evaluate(
+      ([x0, y0, x1, y1]) => {
+        const surface = document.querySelector("[data-viewport]");
+        const canvas = document.querySelector("canvas");
+        const [zoom, panX, panY] = surface.dataset.view.split(" ").map(Number);
+        const scale = canvas.width / surface.getBoundingClientRect().width;
+        const [l, t, r, b] = [x0 * zoom + panX, y0 * zoom + panY, x1 * zoom + panX, y1 * zoom + panY].map((v) =>
+          Math.round(v * scale),
+        );
+        const { data, width } = canvas.getContext("2d").getImageData(l, t, r - l, b - t);
+        let right = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] < 128) right = Math.max(right, (i / 4) % width);
+        return (l + right + 1) / scale;
+      },
+      [x0, y0, x1, y1],
+    );
+  }
+
   async shot(name) {
     if (SHOTS) await this.page.screenshot({ path: join(SHOTS, `${ENGINE}-${this.name}-${name}.png`) });
   }
@@ -263,6 +288,7 @@ const GROUPS = {
     await e.button("Rectangle").hover();
     await e.page.getByRole("tooltip").waitFor();
     e.check((await e.page.getByRole("tooltip").innerText()).includes("R"), "a tool's tooltip names its key");
+    await e.page.mouse.move(5, 5);
   },
 
   async narrow(e) {
@@ -512,9 +538,36 @@ const GROUPS = {
     await e.shot("mixed");
     const alive = await e.page.evaluate(() => !!document.querySelector("textarea"));
     e.check(alive, "and typing goes on after the panel was used");
-    // The caret's place against the glyphs': the field's text, measured.
-    const drift = await e.caretDrift?.();
-    if (drift !== undefined) e.check(drift < 3, `the caret keeps to the glyphs beside another size (${drift} px off)`);
+    // No field can set two sizes on a line, so the page draws the caret.
+    const typed = () => e.page.locator("textarea").inputValue();
+    const caret = () => e.page.getByTestId("caret").evaluate((l) => ["x1", "y1", "x2", "y2"].map((k) => Number(l.getAttribute(k))));
+    e.check((await e.page.getByTestId("text-selection").getAttribute("d")) !== "", "the selection shows on the glyphs");
+    await e.page.locator("textarea").focus();
+    await e.key("End");
+    // The ink's right edge, from the canvas: where the caret has to be.
+    const right = await e.inkRight(100, 150, 500, 300);
+    const drift = Math.abs((await caret())[0] - right);
+    e.check(drift < 6, `the caret stands at the end of the glyphs, beside another size (${drift.toFixed(1)} px off)`);
+    await e.click(104, 230);
+    await e.page.keyboard.type("Z");
+    e.check((await typed()) === "ZAAAA BBBB", `a click puts the caret where it lands (${await typed()})`);
+    await e.doubleClick(140, 230);
+    await e.page.keyboard.type("Big");
+    e.check((await typed()) === "Big BBBB", `a double-click takes the word (${await typed()})`);
+    e.check((await e.ink(100, 190, 330, 300)) > 900, "what replaces it keeps its size");
+    await e.drag([102, 230], [160, 230]);
+    await e.page.keyboard.press("Backspace");
+    e.check((await typed()).length < 8 && (await typed()).endsWith(" BBBB"), `a drag selects (${await typed()})`);
+    if (ENGINE === "chromium") {
+      const cdp = await e.context.newCDPSession(e.page);
+      for (const text of ["ㄋ", "ㄋㄧ"]) {
+        await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+      }
+      await cdp.send("Input.insertText", { text: "你" });
+      await e.frames();
+      e.check((await typed()).includes("你"), "an input method types there too");
+    }
+    await e.shot("mixed-caret");
     await e.page.locator("textarea").focus();
     await e.key("Escape", "Escape", "v");
     await e.key(`${MOD}+a`, "Delete");
@@ -533,6 +586,28 @@ const GROUPS = {
     e.check((await e.layers()) === 1, "text goes onto the path, which goes");
     e.check((await e.ink(380, 80, 700, 400)) > 200, "and is drawn round it");
     await e.shot("on-path");
+    await e.doubleClick(530, 118);
+    await e.key("Home");
+    const [x0, y0, x1, y1] = await caret();
+    await e.key("ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight");
+    const later = await caret();
+    e.check(Math.hypot(later[0] - x0, later[1] - y0) > 20, "the caret moves along the path");
+    const lean = (c) => Math.atan2(c[3] - c[1], c[2] - c[0]);
+    e.check(Math.abs(lean(later) - lean([x0, y0, x1, y1])) > 0.1, "and turns with it");
+    await e.page.keyboard.type("!");
+    e.check((await typed()) === "Around! the circle", `typing goes in there (${await typed()})`);
+    await e.shot("on-path-caret");
+    await e.key("Escape");
+
+    // Tracking, then shapes.
+    await e.key("v");
+    await e.set("Tracking", 200);
+    e.check((await e.value("Tracking")) === "200", "tracking is set from the panel");
+    await e.key(`${MOD}+Shift+o`);
+    const { document: made } = await e.doc();
+    e.check((await e.layers()) === 17, `Create outlines leaves a group of glyphs (${await e.layers()} rows, ${Object.keys(made).length > 0})`);
+    e.check((await e.ink(380, 80, 700, 400)) > 200, "drawn where the text was");
+    await e.shot("outlined");
   },
 
   async clipboard(e) {

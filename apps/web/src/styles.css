@@ -11,6 +11,13 @@
  * source under components/ui is vendored and may be edited to match.
  */
 @theme {
+  /* The caret the page draws itself, blinking as a browser's does. */
+  --animate-caret: caret 1.06s step-end infinite;
+  @keyframes caret {
+    50% {
+      opacity: 0;
+    }
+  }
   --radius-gg: 4px;
 
   --spacing-row: 1.75rem; /* 28px — standard list/panel row */
