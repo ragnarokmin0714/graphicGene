@@ -57,12 +57,17 @@ see (now on a right-click menu). v0.10, everyday editing, is tagged
 `v0.10.0`, built before his browser pass at his request: Pathfinder's
 four ways of combining shapes, in a module fetched on first use; text
 boxes that wrap to a fixed width; and several artboards, nodes of their
-own beside the layers, exported a file or a PDF page each.
+own beside the layers, exported a file or a PDF page each. v0.11, the rest
+of Illustrator's everyday tools, is tagged `v0.11.0`: scissors, knife,
+join, flip, offset path and outline stroke; brush strokes; symbols;
+tracking and text to outlines; and what was owed — a list of artboards with
+handles to resize them, a caret drawn where the text field cannot show one,
+compressed PDFs with fading gradients.
 What is next, and the known architectural debt, is in `ROADMAP.md`.
 
 **Verified — the bar for any change:**
 
-- `cargo test --workspace` — 281 tests, including a randomized check that
+- `cargo test --workspace` — 335 tests, including a randomized check that
   incremental redraws equal full redraws pixel for pixel, through a zoomed
   view too
 - `cargo clippy --workspace --all-targets -- -D warnings`
@@ -76,7 +81,7 @@ What is next, and the known architectural debt, is in `ROADMAP.md`.
   canvas equals a full redraw of the same document at the same view
 - `pnpm browser` — the production build in Chromium (`ENGINE=firefox` for
   Firefox), through Playwright: typing, drags, the input method, the
-  clipboard, files in and out, layout. About ten seconds; `SHOTS=<folder>`
+  clipboard, files in and out, layout. About half a minute; `SHOTS=<folder>`
   keeps screenshots, to be looked at whenever the chrome changes. The browsers
   come from `pnpm --filter @graphicgene/web exec playwright install
   --only-shell chromium firefox`. WebKit needs system libraries this box
@@ -374,7 +379,11 @@ core's job.
   is transparent: what shows is the core's layout, drawn from what the
   field holds on every change. The field is set in the same font, size and
   line height, and the core's line boxes follow CSS's half-leading, so the
-  caret sits where the glyphs are; neither side makes ligatures.
+  caret sits where the glyphs are; neither side makes ligatures. Where a
+  field cannot follow — along a curve, in mixed sizes — the core says where
+  the caret and the selection are (`text.marks`, from a cell per character
+  in the layout) and the page draws them; the field then shrinks to the
+  caret, where an input method opens its window.
 - New text reaches the journal only when committed with something in it,
   as one step. Typing is not `busy`: it can last minutes, and autosave
   keeps what has been typed.
@@ -434,6 +443,16 @@ DOM-rendering Rust framework such as Dioxus, not an immediate-mode toolkit.
   (`path_edit.rs`). Anchor ids are positions, so after anything that adds or
   removes anchors, path editing drops its anchor selection rather than let it
   point at a different anchor.
+- **Symbols follow in the journal** (`symbols.rs`). An instance is an
+  ordinary group carrying its symbol's number and contents of its own, so
+  drawing, hit-testing and export know nothing of symbols.
+  After each command the journal copies what changed inside one instance
+  into the others, within the same undo step — a new way to edit needs
+  nothing for symbols as long as it is a `Command`. A drag previews in its
+  own instance and the others follow on release.
+- **Geometry that needs booleans takes two steps** — Pathfinder, Offset path,
+  the knife: the core hands out shapes on the page, the page passes them to
+  the Pathfinder module, and the core places what comes back.
 - Undo/redo and replay are what the journal actually buys. **It does not decide
   collaboration**: multiplayer needs a conflict model (tree CRDT for node moves,
   or a server-authoritative sequencer), deferred until there is a reason to pick
@@ -467,8 +486,8 @@ the core draws, and after a load or a paste from another document
 refuses a 5 rather than fill an even-odd shape's holes or meet a layer it
 does not know. Versions 6 to 9 (v0.8–v0.10) added blend modes, effects and
 clipping masks; text spans, weights, the user's fonts and text on a path;
-fixed-width text boxes; and several artboards — each documented at
-`FORMAT_VERSION`.
+fixed-width text boxes; and several artboards; version 10 (v0.11) tracking,
+brushes and symbols — each documented at `FORMAT_VERSION`.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,
@@ -494,7 +513,7 @@ pasted. It answers in a project file and clipboard text — formats the core
 already reads — so the core has no entry point for it. So did
 `graphicgene-pathfinder` (five crates now): its boolean operations
 (`linesweeper`) measured +64 KB gzipped in the main module, so they are a
-module of their own (115 KB gzipped, fetched by `pathfinder.ts` on first
+module of their own (119 KB gzipped, fetched by `pathfinder.ts` on first
 use). It depends on no graphicgene crate: the core's `boolean.rs` hands out
 the shapes on the page (`combineOperands`) and places what comes back
 (`placeCombined`), keeping the rules — what takes part, where the result
@@ -503,10 +522,12 @@ goes, whose look it takes — in the core.
 The core modules in the order data flows: `doc` (arena + change log),
 `command` (journal), `session` (the rules), then what the session drives —
 `selection`, `hit`, `gesture`, `anchors`, `pen`, `path_edit`, `properties`,
-`layers`, `align`, `snap`, `appearance`, `clipboard`, `shape` (recipes),
-`pencil` (smoothing), `guides`, `image` (placed pictures), `boolean`
-(Pathfinder's rules) — then `fonts` and `text`, and the outputs: `layout`,
-`svg`, `pdf`, `project`. `testing` (behind a feature, for tests only) builds a font
+`layers`, `align`, `snap`, `appearance`, `clipboard`, `symbols` (run by
+`command`), `shape` (recipes), `pencil` (smoothing), `guides`, `image`
+(placed pictures), `boolean` (Pathfinder's rules) — then `fonts` and
+`text`, and the outputs: `layout`, `stroke` (what a stroke covers, brushes
+included), `svg`, `pdf` with `flate`, `project`. `session/` splits the
+rules by subject: `tools`, `text`, `paths` (cut, join, flip, offset). `testing` (behind a feature, for tests only) builds a font
 in code.
 
 ```
@@ -549,6 +570,9 @@ ambiguous between the two projects.
 - No allocation in per-frame paths. The scene is updated in place from the
   change log and rebuilt only when the tree's shape changes. Known exceptions:
   each refreshed item clones its path, and the overlay crosses as JSON.
+- What is dear to work out is kept while its input holds: a brush stroke's
+  shape passes from one version of a scene item to the next
+  (`RenderItem::brushed`), so dragging it costs what a pencil line does.
 - Pixels never cross the wasm boundary by copy. `render()` returns what to
   repaint; the page reads the pixels in place from wasm memory
   (`EditorHandle.pixels()`) and puts back only those rects. They are
@@ -587,6 +611,10 @@ changes; the 2026-09-27 column is before incremental rendering.
 | zoom, same viewport (full redraw) | — | 20 ms |
 | read the properties panel's values, every frame of a drag | — | 0.011 ms (one node), 0.16 ms (all 500) |
 
+v0.11 was measured on 2026-12-31 against v0.10.0 in turns, three runs each,
+with other work loading the box: no scenario moved beyond the runs' own
+spread (drag 0.15–0.19 ms against 0.16–0.18), so the table stands.
+
 Pan read 0.69 ms when it landed; on 2026-09-28 the same build measured
 0.9 ms, so treat that as this box's variance, not a regression. The
 properties read rose from 0.11 to 0.15 ms (all 500) at v0.6: each shape is
@@ -597,12 +625,12 @@ Current shipped size, so regressions are visible rather than gradual:
 
 | Asset | Raw | Gzip |
 |---|---|---|
-| wasm (wasm-opt applied) | 1,403 KB | 545 KB |
+| wasm (wasm-opt applied) | 1,545 KB | 614 KB |
 | wasm: the SVG importer, fetched on first use | 539 KB | 238 KB |
-| wasm: Pathfinder's geometry, fetched on first use | 255 KB | 115 KB |
-| js (React + Radix + app) | 555 KB | 173 KB |
+| wasm: Pathfinder's geometry, fetched on first use | 264 KB | 119 KB |
+| js (React + Radix + app) | 576 KB | 180 KB |
 | js chunk: Noto Sans TC's unicode ranges, fetched after start-up | 82 KB | 34 KB |
-| css (incl. tw-animate-css) | 48 KB | 9 KB |
+| css (incl. tw-animate-css) | 49 KB | 9 KB |
 | font (Inter, latin subset) | 48 KB | — |
 
 The wasm was 999 KB / 393 KB at v0.3; v0.5 added 82 KB / 35 KB — mostly
@@ -619,6 +647,9 @@ fonts the document keeps. The js grew 42 KB / 12 KB, mostly Radix's dialog
 for the shortcuts page and the bold slices' file table. v0.10 added
 47 KB / 6 KB: line breaking, the artboards and their exports, and
 Pathfinder's boundary — its geometry is the module of its own above.
+v0.11 added 142 KB / 69 KB: cutting, joining and offsetting's rules,
+Outline Stroke, brush outlines with kurbo's curve fitting, symbols, the
+caret's cells and the deflate; the js grew 21 KB / 7 KB with their panels.
 
 The browser fetches only the Inter subsets whose unicode-range the page uses,
 so the other subset files in `dist/` cost nothing unless that script appears.

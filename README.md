@@ -10,31 +10,38 @@ them.
 
 **Try it:** <https://ragnarokmin0714.github.io/graphicGene/>
 
-> **Status: v0.5 preview.** Draw rectangles, ellipses, bezier paths and
-> text — Chinese included; select, move, scale and rotate them, snapping
-> to other layers with smart guides; edit any path point by point; set
-> position, size, rotation, opacity, fill — a colour or a linear or radial
-> gradient — and stroke — dashed, with round or square ends and corners —
-> in a properties panel, or take them from another layer with the
-> eyedropper; align and distribute them; rename, hide, lock, reorder and
-> group layers; copy, paste and duplicate; zoom and pan, sharp on HiDPI
-> screens, or see everything as outlines; undo everything. Illustrator's
-> shortcuts are one setting away.
-> Work autosaves in the browser, project files can be downloaded and
-> reopened, and the artwork exports as SVG or PNG. The same app also runs in
-> a desktop window on Windows, macOS and Linux, saving to files — installers
-> are attached to each release. What comes next is in
-> [`ROADMAP.md`](ROADMAP.md).
+> **Status: v0.11 preview.** The everyday tools of a vector editor are here:
+>
+> - **Draw** shapes that keep their corners, sides and points editable,
+>   bezier paths, freehand lines, and brush strokes with a flat or tapering
+>   nib; edit any path point by point, cut it with scissors or a knife,
+>   join, offset and combine paths.
+> - **Text**, Chinese included: mixed sizes, weights and colours, tracking,
+>   boxes that wrap, text on a path, your own fonts, and text as outlines.
+> - **Look**: colours and gradients, dashes, blend modes, shadows, blur,
+>   clipping masks, placed pictures.
+> - **Arrange**: layers and groups, symbols whose copies follow each other,
+>   several artboards, align and distribute, smart guides, rulers and a grid.
+> - **Files**: autosave in the browser, project files, SVG in and out, and
+>   PNG and PDF out.
+>
+> Everything can be undone, and Illustrator's shortcuts are one setting away.
+> The same app also runs in a desktop window on Windows, macOS and Linux,
+> saving to files — installers are attached to each release. What comes next
+> is in [`ROADMAP.md`](ROADMAP.md).
 
 ## Using it
 
 | | |
 |---|---|
-| `V` `A` `R` `O` `\` `P` `N` `T` `I` `H` | Select, Direct select, Rectangle, Ellipse, Line, Pen, Pencil, Text, Eyedropper, Hand — `M` and `L` work for Rectangle and Ellipse too; Polygon and Star are in the dock. Single keys work with Chinese input switched on |
+| `V` `A` `R` `O` `\` `P` `N` `B` `C` `K` `T` `I` `H` | Select, Direct select, Rectangle, Ellipse, Line, Pen, Pencil, Brush, Scissors, Knife, Text, Eyedropper, Hand — `M` and `L` work for Rectangle and Ellipse too; Polygon and Star are in the dock. Single keys work with Chinese input switched on |
 | Shape panel | A rectangle's corner radius — one for all four, or each on its own — a polygon's sides, a star's points and inner radius; they stay editable until the shape's points are edited by hand |
 | Pencil | Drag to draw freehand; the line is smoothed into a few curves on release, and the pencil stays in hand for the next stroke |
+| Brush | Draws like the pencil, with a nib: *Calligraphic* is broad one way and thin the other, *Tapered* comes to a point at one end or both. The Stroke section picks the brush for any path and sets the nib's roundness and angle and the width at each end; the next stroke uses the last brush. SVG and PDF get the stroke as a shape |
+| Scissors, Knife | Scissors cut an outline where it is clicked: a closed shape opens there, an open one comes in two. The knife cuts shapes apart along the line drawn across them — the selected ones, or with nothing selected every one it crosses |
 | Shortcuts | graphicgene's own, close to Figma's, or Illustrator's — pick in the menu behind the theme button. They differ only where noted below. *Edit shortcuts…* in the same menu changes any command's keys, one by one, kept in this browser |
-| Text | Click to type, or drag a box whose lines wrap to its width; double-click text or press `Enter` to edit it; `Esc` or a click away to finish. Fonts load as the text needs them. While typing, the panel's size, colour and Bold (`Ctrl/⌘ B`) change only the selected characters. *Auto width* or *Fixed width* in the Text section switches a box between growing and wrapping. *Add a font…* in the font menu loads a TTF, OTF or WOFF from disk, kept in the project so it opens the same anywhere |
+| `Ctrl/⌘ Shift O` | Text to outlines: shapes to edit point by point, needing no font |
+| Text | Click to type, or drag a box whose lines wrap to its width; double-click text or press `Enter` to edit it; `Esc` or a click away to finish. Fonts load as the text needs them. While typing, the panel's size, colour and Bold (`Ctrl/⌘ B`) change only the selected characters. *Auto width* or *Fixed width* in the Text section switches a box between growing and wrapping, and *Tracking* spaces the characters out or in. *Add a font…* in the font menu loads a TTF, OTF or WOFF from disk, kept in the project so it opens the same anywhere |
 | Drag with a shape tool | Draw it — `Shift` for equal sides, `Alt` from the centre |
 | Snapping | Moving and drawing catch on other layers' and the artboard's edges and centres, and on ruler guides, with a red guide; hold `Ctrl/⌘` to skip it for one drag, `Ctrl/⌘ U` or the zoom menu to turn it off |
 | `Shift R` (`Ctrl/⌘ R` in Illustrator's) | Rulers. Drag out of the top ruler for a horizontal guide, out of the left one for a vertical; drag a guide to move it, back onto a ruler to remove it. Guides are saved with the document |
@@ -48,16 +55,20 @@ them.
 | Gradient ends | With one shape filled with a gradient selected, drag its two dots to move where the gradient starts and ends (`Shift`: steps of 45°) |
 | `Alt`+drag | Move a copy, leaving the original — with Select or Direct select; `Alt` may go down or up during the drag, what is held at the release decides |
 | Arrow keys | Nudge 1px, 10px with `Shift` |
-| `Shift O`: Artboard tool | Drag on empty canvas to add an artboard; drag one to move it with the artwork on it; Delete removes it (never the last). The picked artboard — or, with nothing picked, the one you are working on — shows in the panel: its name, width and height, or a preset. `Ctrl/⌘ Alt 0` fits every artboard |
+| `Shift O`: Artboard tool | Drag on empty canvas to add an artboard; drag one to move it with the artwork on it, or a handle to resize it; Delete removes it (never the last). The picked artboard — or, with nothing picked, the one you are working on — shows in the panel: its name, width and height, or a preset. `Ctrl/⌘ Alt 0` fits every artboard |
+| Artboards, under the layers | Every artboard: click one to pick it, double-click its name to rename it, the button at its end goes to it; `+` adds one, and the right-click menu moves it up or down — the order of a PDF's pages — or deletes it |
 | Nothing selected | The properties panel shows the current artboard: type its width and height, or pick a preset |
+| Path, in the properties panel | *Offset path* adds a shape that far outside the selected ones, inside when negative; *Outline stroke* turns a stroke into a filled shape; *Join* closes an open path or connects several at their nearest ends (`Ctrl/⌘ J` in Illustrator's shortcuts, `Ctrl/⌘ Shift J` in graphicgene's) |
+| `Shift H`, `Shift V` | Flip left to right, top to bottom; also beside the rotation in the panel |
 | Pathfinder, in the properties panel | With two shapes or more selected: Unite, Minus front, Intersect, Exclude — as Illustrator's. The result keeps its curves and takes the place and look of the top shape (the back one's for Minus front); groups take part as their shapes. Keys can be given on the shortcuts page |
 | Properties panel | The buttons at the top align the selection — several layers with each other, one with the artboard — or space three or more out evenly. Type a value and press `Enter`; `↑` `↓` step it (`Shift` for 10); drag a field's label sideways to scrub; `Esc` puts back what was being typed or scrubbed |
 | Colour swatch | Opens a picker: drag in the square or along the hue and opacity strips, or pick a preset |
 | Layers panel | Double-click a name to rename it; the eye and lock on a row hide and lock it; drag rows to reorder, onto the middle of a group to put them inside; right-click for more |
 | Right-click on the canvas | Cut, copy, paste, duplicate, delete, group, clipping mask, arrange, select all — on what was right-clicked |
-| `Ctrl/⌘ C` `X` `V`, `Ctrl/⌘ D` or `J` | Copy, cut, paste — in place, into this document or another tab's — and duplicate. In Illustrator's shortcuts `Ctrl/⌘ D` is Transform Again: the last move once more, copying again after an `Alt`-drag |
+| `Ctrl/⌘ C` `X` `V`, `Ctrl/⌘ D` or `J` | Copy, cut, paste — in place, into this document or another tab's — and duplicate (`Ctrl/⌘ Shift J` in Illustrator's shortcuts). In Illustrator's shortcuts `Ctrl/⌘ D` is Transform Again: the last move once more, copying again after an `Alt`-drag |
 | `Ctrl/⌘ F` `B` (Illustrator's) | Paste in front of or behind the selection, in place — what was last copied or pasted here |
 | `Ctrl/⌘ G`, `Ctrl/⌘ Shift G` | Group, ungroup |
+| `F8`: Create symbol | Makes the selection a symbol. Copy it as often as you like: a change inside any copy — with Direct select, or in the layers panel — shows in all of them when the drag ends. Each keeps its own place, size, opacity and effects. The Symbol section selects every copy, or breaks a copy's link so it can go its own way |
 | Layers panel menu → Put text on path | With a text and a path selected, the text runs along the path, which goes — Illustrator's type on a path; the text's alignment slides it along. *Release text from path* sets it straight |
 | `Ctrl/⌘ 7`, `Ctrl/⌘ Alt 7` | Make a clipping mask — the topmost selected shape clips the rest, as in Illustrator — or release it; also in the layers panel's menu |
 | Layer and Effects, in the properties panel | Opacity and a blend mode; a drop shadow (offset, blur, colour) and a layer blur. A translucent or blended group fades and blends as one picture |
@@ -89,6 +100,7 @@ document (arena + change log) → layout pass → RenderScene → Renderer → p
 | `graphicgene-render` | The render scene, updated in place from the document's change log; the `Renderer` trait; a CPU backend on `tiny-skia`. |
 | `graphicgene-wasm` | A thin shell over the session: ids as strings, results as JSON, pixels read in place from wasm memory. |
 | `graphicgene-import` | SVG from other programs, read by `usvg` into a project file or clipboard text. A wasm module of its own, fetched only when an SVG is opened or pasted. |
+| `graphicgene-pathfinder` | Boolean operations on curves (`linesweeper`), behind Pathfinder, Offset path and the knife. Likewise a module of its own, fetched on first use. |
 
 The UI (`apps/web`) is React, Tailwind and shadcn, and holds **no** document
 state: the document lives in Rust, and React renders a view of it and sends
@@ -124,20 +136,24 @@ libayatana-appindicator3-dev librsvg2-dev`).
 
 ## Checks
 
-None of these needs a browser, which is how CI runs them:
+What CI runs:
 
 ```sh
 cargo test --workspace                                  # core and renderer
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm smoke    # the real wasm module end to end, asserting on pixels
 pnpm ui       # the React app in jsdom, against the real core
-pnpm bench    # per-frame costs, to compare before and after a change
+pnpm browser  # the production build in Chromium; ENGINE=firefox for Firefox
 pnpm build    # production build
 ```
 
 `pnpm ui` drives the app with synthetic pointer and keyboard events and even
-checks that the canvas matches a full redraw, but it cannot judge layout,
-feel or looks — changes to those still need a look in a real browser.
+checks that the canvas matches a full redraw; `pnpm browser` checks what only
+an engine can show — typing, focus, layout, files. Its browsers come from
+`pnpm --filter @graphicgene/web exec playwright install --only-shell chromium
+firefox`. Neither can judge feel or looks: `SHOTS=<folder>` keeps screenshots
+to look at. `pnpm bench` prints per-frame costs, to compare before and after
+a change to anything drawn every frame.
 
 ## Licence
 
