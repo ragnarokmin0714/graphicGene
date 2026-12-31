@@ -8,7 +8,7 @@ It is designed so that raster editing (Photoshop-like) and UI design
 model, the colour pipeline and the render boundary are already shaped for
 them.
 
-**Try it:** <https://ragnarokmin0714.github.io/graphicgene/>
+**Try it:** <https://ragnarokmin0714.github.io/graphicGene/>
 
 > **Status: v0.5 preview.** Draw rectangles, ellipses, bezier paths and
 > text — Chinese included; select, move, scale and rotate them, snapping
