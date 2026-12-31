@@ -12,6 +12,8 @@ import {
   Bold,
   ChevronDown,
   Droplet,
+  FlipHorizontal2,
+  FlipVertical2,
   MoveHorizontal,
   MoveVertical,
   Minus,
@@ -19,6 +21,8 @@ import {
   RotateCcw,
   Scan,
   SlidersHorizontal,
+  Spline,
+  SquareSquare,
   SquaresExclude,
   SquaresIntersect,
   SquaresSubtract,
@@ -78,6 +82,12 @@ export type ArrangeActions = {
   /** Combine the selected shapes into one, as Illustrator's Pathfinder. */
   onCombine: (how: Combine) => void;
   onDistribute: (axis: Axis) => void;
+  onFlip: (axis: Axis) => void;
+  /** A path this far outside each selected shape; inside, when negative. */
+  onOffset: (distance: number) => void;
+  onOutlineStroke: () => void;
+  /** Close the open path selected, or connect several. */
+  onJoin: () => void;
 };
 
 type Props = PropertyActions &
@@ -176,6 +186,10 @@ function Sections({
   onAlign,
   onDistribute,
   onCombine,
+  onFlip,
+  onOffset,
+  onOutlineStroke,
+  onJoin,
   fonts,
   onAddFont,
 }: Props & { properties: Properties }) {
@@ -249,6 +263,23 @@ function Sections({
             unit="°"
             {...field((rotation: number) => ({ rotation }))}
           />
+          <div className="flex items-center gap-1 [&_svg]:size-3.5!">
+            <IconButton
+              size="icon-xs"
+              label="Flip horizontal"
+              // lucide names these after the axis, not the way they flip.
+              icon={<FlipVertical2 />}
+              command="arrange.flipHorizontal"
+              onClick={() => onFlip("horizontal")}
+            />
+            <IconButton
+              size="icon-xs"
+              label="Flip vertical"
+              icon={<FlipHorizontal2 />}
+              command="arrange.flipVertical"
+              onClick={() => onFlip("vertical")}
+            />
+          </div>
         </div>
       </Section>
 
@@ -271,6 +302,10 @@ function Sections({
       <EffectsSection p={p} field={field} onSet={onSet} />
 
       <ShapeSection p={p} field={field} />
+
+      {p.fill !== undefined && (
+        <PathSection onOffset={onOffset} onOutlineStroke={onOutlineStroke} onJoin={onJoin} />
+      )}
 
       {p.text && (
         <Section title="Text">
@@ -1075,6 +1110,63 @@ function JoinIcon({ join }: { join: StrokeJoin }) {
 }
 
 /** Three lines of growing weight: the usual sign for stroke width. */
+/**
+ * What can be made of the selected paths. The offset is typed first and
+ * applied by its button, as in Illustrator's dialog; it is kept from one
+ * selection to the next.
+ */
+function PathSection({ onOffset, onOutlineStroke, onJoin }: Pick<ArrangeActions, "onOffset" | "onOutlineStroke" | "onJoin">) {
+  const [distance, setDistance] = useState(offsetDistance);
+  const change = (value: number) => {
+    offsetDistance = value;
+    setDistance(value);
+  };
+  const beforeScrub = useRef(distance);
+  return (
+    <Section title="Path">
+      <div className="grid grid-cols-2 gap-1.5">
+        <NumberField
+          name="Offset"
+          label="Offset"
+          value={distance}
+          onPreview={change}
+          onCommit={() => {
+            beforeScrub.current = distance;
+          }}
+          onCancel={() => change(beforeScrub.current)}
+          onSet={(value) => {
+            beforeScrub.current = value;
+            change(value);
+          }}
+        />
+        <div className="flex items-center gap-1 [&_svg]:size-3.5!">
+          <IconButton size="icon-xs" label="Offset path" icon={<SquareSquare />} onClick={() => onOffset(distance)} />
+          <IconButton
+            size="icon-xs"
+            label="Outline stroke"
+            icon={<OutlineStrokeIcon />}
+            command="path.outlineStroke"
+            onClick={onOutlineStroke}
+          />
+          <IconButton size="icon-xs" label="Join" icon={<Spline />} command="path.join" onClick={onJoin} />
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+let offsetDistance = 10;
+
+/** A line, and the shape its stroke draws. */
+function OutlineStrokeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round">
+      <path d="M3.5 15.5l12-12 5 5-12 12z" />
+      <path d="M8 16l8-8" strokeDasharray="0.1 3.6" />
+    </svg>
+  );
+}
+
 function StrokeWidthIcon() {
   return (
     <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeLinecap="round">

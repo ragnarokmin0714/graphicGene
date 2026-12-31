@@ -393,7 +393,7 @@ assert.equal(inspected.setProperty('{"x": 0}'), false, "nothing to apply it to")
     assert.equal(routed.tool, tool, `${tool} round-trips`);
   }
   routed.setTool("select");
-  assert.throws(() => routed.setTool("brush"), /select, direct, rect, ellipse, polygon, star, line, pen, pencil, text, eyedropper or hand/);
+  assert.throws(() => routed.setTool("brush"), /select, direct, rect, ellipse, polygon, star, line, pen, pencil, text, eyedropper, hand, artboard, scissors or knife/);
 
   // Snapping, through the boundary: the artboard's centre is (64, 64) on
   // screen, and a press 3px off it — within the 6px pick distance — lands

@@ -5,6 +5,7 @@
 
 use kurbo::ParamCurveNearest;
 
+use crate::anchors::{AnchorPath, PathHit};
 use crate::doc::Document;
 use crate::error::Result;
 use crate::geom::{Affine, Bounds, Point, Shape, is_empty_bounds};
@@ -29,6 +30,46 @@ pub fn hit_test(doc: &Document, point: Point, tolerance: f64) -> Result<Option<N
 /// one a text tool types into, rather than the group a click selects.
 pub fn hit_test_deep(doc: &Document, point: Point, tolerance: f64) -> Result<Option<NodeId>> {
     topmost(doc, doc.root(), Affine::IDENTITY, point, tolerance)
+}
+
+/// The topmost shape in `id` whose outline — not its fill — is under
+/// `point`, and where on it: what the scissors cut. Hidden and locked nodes
+/// are skipped, and so are clipping masks' shapes, which are not drawn.
+pub fn outline_at(
+    doc: &Document,
+    id: NodeId,
+    point: Point,
+    tolerance: f64,
+) -> Result<Option<(NodeId, PathHit)>> {
+    let node = doc.get(id)?;
+    if !node.common.visible || node.common.locked {
+        return Ok(None);
+    }
+    let mask = doc.clip_child(id);
+    for &child in doc.children_of(id)?.iter().rev() {
+        if Some(child) != mask
+            && let Some(found) = outline_at(doc, child, point, tolerance)?
+        {
+            return Ok(Some(found));
+        }
+    }
+    let NodeKind::Vector(vector) = &node.kind else {
+        return Ok(None);
+    };
+    let world = doc.world_transform(id)?;
+    let det = world.determinant();
+    if det.abs() < 1e-12 {
+        return Ok(None);
+    }
+    let local = world.inverse() * point;
+    let reach = tolerance / det.abs().sqrt();
+    let near = vector.path.control_box().inflate(reach, reach);
+    if !(near.x0 <= local.x && local.x <= near.x1 && near.y0 <= local.y && local.y <= near.y1) {
+        return Ok(None);
+    }
+    Ok(AnchorPath::from_bez(&vector.path)
+        .hit(local, reach, &[])
+        .map(|hit| (id, hit)))
 }
 
 /// Top-level selectable nodes whose bounds overlap `rect`, in paint order.

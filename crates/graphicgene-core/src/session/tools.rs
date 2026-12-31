@@ -44,6 +44,10 @@ pub enum Tool {
     Hand,
     /// Draws, picks and moves artboards (see `session/artboard.rs`).
     Artboard,
+    /// Cuts an outline where it is clicked (see `session/paths.rs`).
+    Scissors,
+    /// Cuts shapes apart along a line drawn across them.
+    Knife,
 }
 
 /// The selection handle under a press, as the shell's hit-test found it.
@@ -84,6 +88,7 @@ pub(super) enum Route {
     TextBox,
     /// The artboard tool's press: drawing one, or moving one.
     Artboard,
+    Knife,
 }
 
 impl Session {
@@ -153,6 +158,12 @@ impl Session {
         } else if self.tool == Tool::Eyedropper {
             self.eyedrop(point, at.hit_tolerance)?;
             Route::Tap
+        } else if self.tool == Tool::Scissors {
+            self.cut_at(point, at.pick_tolerance)?;
+            Route::Tap
+        } else if self.tool == Tool::Knife {
+            self.knife_press(point, modifiers, at.pick_tolerance);
+            Route::Knife
         } else if self.tool == Tool::Direct {
             self.direct_press(at)?
         } else if self.tool == Tool::Pen {
@@ -218,6 +229,14 @@ impl Session {
                 }
             }
             Some(Route::Artboard) => self.artboard_move(point, modifiers)?,
+            Some(Route::Knife) => self.knife_drag(point, modifiers),
+            // The outline a click would cut.
+            None if self.tool == Tool::Scissors => {
+                let hover = self
+                    .outline_under(point, at.pick_tolerance)?
+                    .map(|(id, _)| id);
+                return Ok(std::mem::replace(&mut self.hover, hover) != hover);
+            }
             None if self.tool == Tool::Pen => return Ok(self.pen_hover(point, at.pick_tolerance)),
             None if matches!(self.tool, Tool::Select | Tool::Direct) && self.mode().is_none() => {
                 return self.hover(point, at.hit_tolerance);
@@ -255,6 +274,10 @@ impl Session {
                 self.artboard_release()?;
                 false
             }
+            Some(Route::Knife) => {
+                self.knife_release();
+                false
+            }
             Some(Route::Tap) | None => false,
         };
         // The pencil stays in hand: one stroke is rarely the drawing.
@@ -274,6 +297,7 @@ impl Session {
             }
             Some(Route::TextBox) => self.text_box = None,
             Some(Route::Artboard) => self.artboard_cancel()?,
+            Some(Route::Knife) => self.knife_cancel(),
             Some(Route::Pen | Route::Tap) | None => {}
         }
         Ok(())
@@ -300,6 +324,10 @@ impl Session {
     /// selection.
     pub fn escape(&mut self) -> Result<()> {
         if self.cancel_gesture()? {
+            return Ok(());
+        }
+        if matches!(self.route, Some(Route::Knife | Route::Artboard)) {
+            self.pointer_cancel()?;
             return Ok(());
         }
         if self.finish_mode()? {

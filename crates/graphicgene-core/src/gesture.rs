@@ -64,6 +64,14 @@ pub struct Frame {
     pub rect: Rect,
 }
 
+/// How a mirrored frame counts as flipped, before its turn.
+enum FrameFlip {
+    /// Left to right.
+    X,
+    /// Top to bottom.
+    Y,
+}
+
 impl Frame {
     pub fn of(doc: &Document, ids: &[NodeId]) -> Result<Option<Frame>> {
         if let [id] = ids
@@ -121,11 +129,39 @@ impl Frame {
         )
     }
 
-    /// The frame's rotation in radians: the angle of its top edge, clockwise
-    /// on screen since the document's y axis points down.
+    /// The frame's rotation in radians, clockwise on screen since the
+    /// document's y axis points down: the angle of its top edge. A mirrored
+    /// frame counts as flipped and then turned, whichever flip leaves the
+    /// smaller turn, so a shape flipped either way still reads 0°.
     pub fn angle(&self) -> f64 {
         let [a, b, ..] = self.transform.as_coeffs();
-        b.atan2(a)
+        match self.flip() {
+            Some(FrameFlip::X) => (-b).atan2(-a),
+            Some(FrameFlip::Y) | None => b.atan2(a),
+        }
+    }
+
+    /// Unit coordinates of the corner a position is read from: the top-left
+    /// as it looks before the frame's turn, whichever of the frame's own
+    /// corners a flip has put there.
+    pub fn origin(&self) -> (f64, f64) {
+        match self.flip() {
+            Some(FrameFlip::X) => (1.0, 0.0),
+            Some(FrameFlip::Y) => (0.0, 1.0),
+            None => (0.0, 0.0),
+        }
+    }
+
+    fn flip(&self) -> Option<FrameFlip> {
+        let [a, ..] = self.transform.as_coeffs();
+        (self.transform.determinant() < 0.0).then(|| {
+            // Turned a quarter, give or take a rounding error, is left to right.
+            if a <= 1e-9 * self.transform.determinant().abs().sqrt() {
+                FrameFlip::X
+            } else {
+                FrameFlip::Y
+            }
+        })
     }
 
     fn then(self, delta: Affine) -> Frame {

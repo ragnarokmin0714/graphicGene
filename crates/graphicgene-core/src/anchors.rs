@@ -13,7 +13,7 @@
 
 use kurbo::{CubicBez, Line, ParamCurve, ParamCurveNearest, PathSeg};
 
-use crate::geom::{BezPath, PathEl, Point, Vec2};
+use crate::geom::{Affine, BezPath, PathEl, Point, Vec2};
 
 /// Handles closer than this to their anchor are treated as absent.
 const SAME_POINT: f64 = 1e-9;
@@ -21,6 +21,12 @@ const SAME_POINT: f64 = 1e-9;
 /// kurbo's own ellipse ends a float's width from where it began and never
 /// emits ClosePath, so exact equality would miss it.
 const COINCIDENT: f64 = 1e-6;
+/// A closed subpath cut open ends this far short of where it starts: too
+/// little to see at any zoom, and enough not to read as closed.
+const CUT: f64 = 1e-5;
+/// Ends this near each other meet when joined: a cut's, in a shape scaled
+/// up as far as a hundred times.
+const MEET: f64 = 1e-3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Anchor {
@@ -120,6 +126,50 @@ impl Subpath {
             anchors: vec![Anchor::corner(point)],
             closed: false,
         }
+    }
+
+    /// The same subpath, run the other way.
+    pub fn reversed(mut self) -> Self {
+        self.anchors.reverse();
+        for anchor in &mut self.anchors {
+            std::mem::swap(&mut anchor.handle_in, &mut anchor.handle_out);
+        }
+        self
+    }
+
+    /// Two open subpaths made one: `next` carries on from where this one
+    /// ends — from the same anchor if they meet, else along a straight line.
+    pub fn joined(mut self, next: Subpath) -> Self {
+        let mut rest = next.anchors.as_slice();
+        if let (Some(end), [first, after @ ..]) = (self.anchors.last_mut(), rest)
+            && (end.point - first.point).hypot() <= MEET
+        {
+            end.handle_out = first.handle_out;
+            rest = after;
+        }
+        self.anchors.extend_from_slice(rest);
+        self
+    }
+
+    /// Close an open subpath: at one anchor if its ends meet, else with a
+    /// straight line. False with too few anchors to enclose anything.
+    pub fn close(&mut self) -> bool {
+        let count = self.anchors.len();
+        if self.closed || count < 2 {
+            return false;
+        }
+        let end = self.anchors[count - 1];
+        if (end.point - self.anchors[0].point).hypot() <= MEET {
+            if count < 3 {
+                return false;
+            }
+            self.anchors.pop();
+            self.anchors[0].handle_in = end.handle_in;
+        } else if count < 3 && self.anchors[0].handle_out.is_none() && end.handle_in.is_none() {
+            return false;
+        }
+        self.closed = true;
+        true
     }
 
     fn segment_count(&self) -> usize {
@@ -225,6 +275,15 @@ impl AnchorPath {
         path
     }
 
+    /// Every anchor and handle, moved by `transform`.
+    pub fn apply_affine(&mut self, transform: Affine) {
+        for anchor in self.subpaths.iter_mut().flat_map(|s| &mut s.anchors) {
+            anchor.point = transform * anchor.point;
+            anchor.handle_in = anchor.handle_in.map(|h| transform * h);
+            anchor.handle_out = anchor.handle_out.map(|h| transform * h);
+        }
+    }
+
     /// Total number of anchors.
     pub fn len(&self) -> usize {
         self.subpaths.iter().map(|s| s.anchors.len()).sum()
@@ -320,6 +379,57 @@ impl AnchorPath {
             subpath: from.subpath,
             index: i + 1,
         }
+    }
+
+    /// Cut the path at an anchor, which becomes two ends. A closed subpath
+    /// opens there; an open one becomes two, the second right after the
+    /// first. False at an end of an open one, where there is nothing to cut.
+    pub fn cut(&mut self, id: AnchorId) -> bool {
+        let Some(sub) = self.subpaths.get_mut(id.subpath) else {
+            return false;
+        };
+        let Some(&at) = sub.anchors.get(id.index) else {
+            return false;
+        };
+        let end = Anchor {
+            handle_out: None,
+            ..at
+        };
+        let start = Anchor {
+            handle_in: None,
+            ..at
+        };
+        if sub.closed {
+            if sub.anchors.len() < 2 {
+                return false;
+            }
+            sub.anchors.rotate_left(id.index);
+            sub.anchors[0] = start;
+            let mut end = end;
+            let before = sub.anchors[sub.anchors.len() - 1];
+            let from = end.handle_in.or(before.handle_out).unwrap_or(before.point);
+            let back = from - end.point;
+            if back.hypot() > SAME_POINT {
+                end.point += back.normalize() * CUT;
+            }
+            sub.anchors.push(end);
+            sub.closed = false;
+            return true;
+        }
+        if id.index == 0 || id.index + 1 == sub.anchors.len() {
+            return false;
+        }
+        let mut rest = sub.anchors.split_off(id.index);
+        rest[0] = start;
+        sub.anchors.push(end);
+        self.subpaths.insert(
+            id.subpath + 1,
+            Subpath {
+                anchors: rest,
+                closed: false,
+            },
+        );
+        true
     }
 
     /// Remove anchors. Their neighbours are joined directly, keeping their

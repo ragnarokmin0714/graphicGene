@@ -260,6 +260,8 @@ export type Overlay = {
   hover: string | null;
   /** x0, y0, x1, y1 */
   marquee: readonly [number, number, number, number] | null;
+  /** SVG path data for the knife's stroke while it is drawn. */
+  knife: string | null;
   /** Something selected is locked: its frame shows, but it has no handles. */
   locked: boolean;
   gesture: "move" | "scale" | "rotate" | "create" | "marquee" | "gradient" | "guide" | null;
@@ -305,7 +307,16 @@ export type Tool =
   | "pencil"
   | "text"
   | "eyedropper"
-  | "hand";
+  | "hand"
+  /** Cuts an outline where it is clicked. */
+  | "scissors"
+  /** Cuts shapes apart along a line drawn across them. */
+  | "knife";
+
+/** A shape for the Pathfinder module: SVG path data, on the page. */
+export type PathOperand = { id: string; d: string; evenOdd: boolean };
+/** One selected shape's offset: what to combine, and how, to get it. */
+export type OffsetPart = { id: string; how: Combine; shapes: PathOperand[] };
 
 /** Modifier keys held during a press or a move. `ctrl` is Ctrl or ⌘: it turns snapping off while held. */
 export type Keys = { shift: boolean; alt: boolean; ctrl?: boolean };
@@ -709,13 +720,60 @@ export class EditorHandle {
   }
 
   /** The selected shapes Pathfinder would combine, back to front, on the page; null with fewer than two. */
-  combineOperands(): { d: string; evenOdd: boolean }[] | null {
-    return JSON.parse(this.inner.combineOperands()) as { d: string; evenOdd: boolean }[] | null;
+  combineOperands(): PathOperand[] | null {
+    return JSON.parse(this.inner.combineOperands()) as PathOperand[] | null;
   }
 
   /** Replace the selected shapes with what the Pathfinder module made of them: one undo step. */
   placeCombined(how: Combine, d: string): boolean {
     return this.inner.placeCombined(how, d);
+  }
+
+  /** Flip the selection about its middle: left to right, or top to bottom. */
+  flip(axis: Axis): boolean {
+    return this.inner.flip(axis);
+  }
+
+  /** Close the one open path selected, or make several into one; false with anything else. */
+  joinPaths(): boolean {
+    return this.inner.joinPaths();
+  }
+
+  /** The selected shapes' strokes become filled shapes; false without a stroke. */
+  outlineStrokes(): boolean {
+    return this.inner.outlineStrokes();
+  }
+
+  /** What to combine for a path `distance` outside each selected shape, or inside it when negative. */
+  offsetOperands(distance: number): OffsetPart[] {
+    return JSON.parse(this.inner.offsetOperands(distance)) as OffsetPart[];
+  }
+
+  /** Put in the paths made from `offsetOperands`: one undo step. */
+  placeOffsets(distance: number, made: { id: string; d: string }[]): boolean {
+    return this.inner.placeOffsets(
+      distance,
+      made.map((m) => m.id),
+      made.map((m) => m.d),
+    );
+  }
+
+  /** The knife was used, and its cut is waiting to be made. */
+  get knifeWaiting(): boolean {
+    return this.inner.knifeWaiting;
+  }
+
+  /** The knife's line and the shapes it crossed, once; null when it crossed nothing it can cut. */
+  takeKnifeCut(): { line: string; shapes: PathOperand[] } | null {
+    return JSON.parse(this.inner.takeKnifeCut()) as { line: string; shapes: PathOperand[] } | null;
+  }
+
+  /** Put the knife's pieces where their shapes were — each shape's together: one undo step. */
+  placePieces(pieces: { id: string; d: string }[]): boolean {
+    return this.inner.placePieces(
+      pieces.map((p) => p.id),
+      pieces.map((p) => p.d),
+    );
   }
 
   /** Run the selected text along the selected path, which goes; false without one of each. */

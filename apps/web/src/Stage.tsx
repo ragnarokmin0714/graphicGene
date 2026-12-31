@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { resolveBackdrop } from "@/backdrop";
 import { Canvas } from "@/Canvas";
-import { EYEDROPPER_CURSOR, PEN_CURSOR } from "@/cursors";
+import { EYEDROPPER_CURSOR, KNIFE_CURSOR, PEN_CURSOR, SCISSORS_CURSOR } from "@/cursors";
 import type {
   EditorHandle,
   Frame,
@@ -261,6 +261,8 @@ export function Stage({ editor, revision, run, tool, nextFill, view, menu }: Pro
     if (spaceHeld.current || tool === "hand") return "grab";
     if (tool === "pen") return PEN_CURSOR;
     if (tool === "eyedropper") return EYEDROPPER_CURSOR;
+    if (tool === "scissors") return SCISSORS_CURSOR;
+    if (tool === "knife") return KNIFE_CURSOR;
     if (tool === "direct") return "default";
     if (tool === "artboard") return artboardHandle(overlay, p)?.cursor ?? "crosshair";
     if (tool !== "select") return "crosshair";
@@ -773,6 +775,9 @@ function OverlayLayer({ overlay }: { overlay: Overlay }) {
             strokeWidth={1}
             className="fill-primary/8 stroke-primary"
           />
+        )}
+        {overlay.knife && (
+          <path data-testid="knife" d={overlay.knife} fill="none" strokeWidth={1.5} className="stroke-rose-500" />
         )}
         {overlay.guides.map(([x0, y0, x1, y1], i) => (
           <line key={i} x1={x0} y1={y0} x2={x1} y2={y1} strokeWidth={1} className="stroke-rose-500" />

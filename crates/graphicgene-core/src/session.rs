@@ -20,6 +20,7 @@
 
 mod artboard;
 mod image;
+mod paths;
 mod text;
 mod tools;
 
@@ -51,6 +52,7 @@ use crate::selection::Selection;
 use crate::snap::{Guide, SnapTo};
 
 pub use image::Picture;
+pub use paths::{Flip, KnifeCut, OffsetPart};
 use text::TextEdit;
 pub use text::{CaretStep, TextMarks, TextView};
 use tools::Route;
@@ -150,6 +152,8 @@ pub struct Overlay {
     /// Outline of the node under the pointer, unless it is selected.
     pub hover: Option<BezPath>,
     pub marquee: Option<Rect>,
+    /// The knife's stroke being drawn.
+    pub knife: Option<BezPath>,
     /// Something selected is locked, itself or through a group: the frame
     /// shows where it is, but the canvas cannot move it.
     pub locked: bool,
@@ -219,6 +223,11 @@ pub struct Session {
     active_artboard: Option<NodeId>,
     /// The artboard tool's press in progress.
     artboard_drag: Option<artboard::ArtboardDrag>,
+    /// The knife's press in progress.
+    knife: Option<paths::KnifeStroke>,
+    /// The knife's last stroke, until what it cuts is worked out; see
+    /// `take_knife_cut`.
+    knife_cut: Option<BezPath>,
     /// The text tool's press on empty space, where the pointer is now, and
     /// the colour the text will take: a text box being drawn.
     text_box: Option<(Point, Point, LinearRgba)>,
@@ -1565,6 +1574,7 @@ impl Session {
                 .and_then(Gesture::marquee_rect)
                 .or_else(|| self.text_box.map(|(a, b, _)| Rect::from_points(a, b)))
                 .or_else(|| self.artboard_being_drawn()),
+            knife: self.knife_line(),
             locked: self.selection_locked()?,
             gesture: self.gesture.as_ref().map(Gesture::label),
             guides: self.gesture.as_ref().map_or([None; 2], Gesture::guides),

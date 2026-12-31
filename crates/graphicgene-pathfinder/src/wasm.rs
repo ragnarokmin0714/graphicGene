@@ -4,7 +4,7 @@
 use kurbo::BezPath;
 use wasm_bindgen::prelude::*;
 
-use crate::{Combine, Shape, combine as combine_shapes};
+use crate::{Combine, Shape, combine as combine_shapes, divide as divide_shape};
 
 /// Combine shapes — `paths` as SVG path data, back to front, on the page,
 /// with `even_odd` saying which fill even-odd (1) — `how` (`unite`,
@@ -21,4 +21,18 @@ pub fn combine(paths: Vec<String>, even_odd: &[u8], how: &str) -> Result<String,
         });
     }
     Ok(combine_shapes(&shapes, how).map_or_else(String::new, |p| p.to_svg()))
+}
+
+/// Cut a shape — SVG path data on the page, `even_odd` or not — apart along
+/// `line`. Returns its pieces' SVG path data; fewer than two when the line
+/// does not cut it.
+#[wasm_bindgen]
+pub fn divide(path: &str, even_odd: bool, line: &str) -> Result<Vec<String>, JsError> {
+    let read = |d: &str| BezPath::from_svg(d).map_err(|e| JsError::new(&e.to_string()));
+    let shape = Shape {
+        path: read(path)?,
+        even_odd,
+    };
+    let pieces = divide_shape(&shape, &read(line)?);
+    Ok(pieces.iter().map(BezPath::to_svg).collect())
 }

@@ -37,7 +37,7 @@ use graphicgene_core::path_edit::PressOutcome;
 use graphicgene_core::properties::{FillKind, Properties, Property, Shared};
 use graphicgene_core::session::Picture;
 use graphicgene_core::session::{
-    CaretStep, Grab, LayerKind, Mode, Overlay, PEN_STROKE_WIDTH, PastePlace, Pointer,
+    CaretStep, Flip, Grab, LayerKind, Mode, Overlay, PEN_STROKE_WIDTH, PastePlace, Pointer,
     SelectOutcome, Session, Tool,
 };
 use graphicgene_core::text::TextAlign;
@@ -767,10 +767,7 @@ impl Editor {
         let Some(shapes) = self.session.combine_operands().map_err(to_js)? else {
             return Ok("null".into());
         };
-        let list: Vec<Value> = shapes
-            .iter()
-            .map(|s| json!({"d": s.path.to_svg(), "evenOdd": s.even_odd}))
-            .collect();
+        let list: Vec<Value> = shapes.iter().map(operand_json).collect();
         to_json(&Value::Array(list))
     }
 
@@ -781,8 +778,105 @@ impl Editor {
     pub fn place_combined(&mut self, how: &str, d: &str) -> Result<bool, JsError> {
         let how = graphicgene_core::boolean::Combine::from_name(how)
             .ok_or_else(|| JsError::new("unknown way to combine"))?;
-        let path = BezPath::from_svg(d).map_err(|e| JsError::new(&e.to_string()))?;
-        self.session.place_combined(how, path).map_err(to_js)
+        self.session
+            .place_combined(how, path_data(d)?)
+            .map_err(to_js)
+    }
+
+    /// Flip the selection about its middle: "horizontal", left to right, or
+    /// "vertical", top to bottom.
+    pub fn flip(&mut self, axis: &str) -> Result<bool, JsError> {
+        let flip = match axis {
+            "horizontal" => Flip::Horizontal,
+            "vertical" => Flip::Vertical,
+            _ => return Err(JsError::new("flip horizontal or vertical")),
+        };
+        self.session.flip_selection(flip).map_err(to_js)
+    }
+
+    /// Close the one open path selected, or make several into one. False
+    /// when the selection is anything else.
+    #[wasm_bindgen(js_name = joinPaths)]
+    pub fn join_paths(&mut self) -> Result<bool, JsError> {
+        self.session.join_paths().map_err(to_js)
+    }
+
+    /// Turn the selected shapes' strokes into filled shapes. False without
+    /// a stroke.
+    #[wasm_bindgen(js_name = outlineStrokes)]
+    pub fn outline_strokes(&mut self) -> Result<bool, JsError> {
+        self.session.outline_strokes().map_err(to_js)
+    }
+
+    /// What the Pathfinder module is to combine to set a path `distance`
+    /// (document units; negative for inside) off each selected shape, as
+    /// JSON: `[{id, how, shapes: [{d, evenOdd}]}]`.
+    #[wasm_bindgen(js_name = offsetOperands)]
+    pub fn offset_operands(&self, distance: f64) -> Result<String, JsError> {
+        let parts = self.session.offset_operands(distance).map_err(to_js)?;
+        let list: Vec<Value> = parts
+            .iter()
+            .map(|part| {
+                let inward = part.how == graphicgene_core::boolean::Combine::MinusFront;
+                json!({
+                    "id": encode_id(part.id),
+                    "how": if inward { "minusFront" } else { "unite" },
+                    "shapes": part.shapes.iter().map(operand_json).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        to_json(&Value::Array(list))
+    }
+
+    /// Put in the paths the Pathfinder module made — `paths[i]`, SVG path
+    /// data on the page, off the shape `ids[i]`. One undo step; false with
+    /// none.
+    #[wasm_bindgen(js_name = placeOffsets)]
+    pub fn place_offsets(
+        &mut self,
+        distance: f64,
+        ids: Vec<String>,
+        paths: Vec<String>,
+    ) -> Result<bool, JsError> {
+        let mut made = Vec::with_capacity(ids.len());
+        for (id, d) in ids.iter().zip(&paths) {
+            made.push((self.id(id)?, path_data(d)?));
+        }
+        self.session.place_offsets(distance, made).map_err(to_js)
+    }
+
+    /// The knife was used, and `takeKnifeCut` has its cut.
+    #[wasm_bindgen(getter, js_name = knifeWaiting)]
+    pub fn knife_waiting(&self) -> bool {
+        self.session.knife_waiting()
+    }
+
+    /// The knife's line and the shapes it is to cut, on the page, for the
+    /// Pathfinder module, as JSON: `{line, shapes: [{id, d, evenOdd}]}`.
+    /// Handed over once; `null` when it crossed nothing it can cut.
+    #[wasm_bindgen(js_name = takeKnifeCut)]
+    pub fn take_knife_cut(&mut self) -> Result<String, JsError> {
+        let Some(cut) = self.session.take_knife_cut().map_err(to_js)? else {
+            return Ok("null".into());
+        };
+        let shapes: Vec<Value> = cut.shapes.iter().map(operand_json).collect();
+        to_json(&json!({"line": cut.line.to_svg(), "shapes": shapes}))
+    }
+
+    /// Put the knife's pieces where their shapes were: `paths[i]`, SVG path
+    /// data on the page, is a piece of `ids[i]`, whose pieces come
+    /// together. One undo step; false when nothing came apart.
+    #[wasm_bindgen(js_name = placePieces)]
+    pub fn place_pieces(&mut self, ids: Vec<String>, paths: Vec<String>) -> Result<bool, JsError> {
+        let mut cut: Vec<(NodeId, Vec<BezPath>)> = Vec::new();
+        for (id, d) in ids.iter().zip(&paths) {
+            let (id, piece) = (self.id(id)?, path_data(d)?);
+            match cut.last_mut() {
+                Some((last, pieces)) if *last == id => pieces.push(piece),
+                _ => cut.push((id, vec![piece])),
+            }
+        }
+        self.session.place_pieces(cut).map_err(to_js)
     }
 
     /// The topmost selected shape clips the rest: Illustrator's Make
@@ -1206,7 +1300,8 @@ impl Editor {
     // are the screen distances that count as on a shape and on a point.
 
     /// "select", "direct", "rect", "ellipse", "polygon", "star", "line",
-    /// "pen", "pencil", "text", "eyedropper" or "hand".
+    /// "pen", "pencil", "text", "eyedropper", "hand", "artboard",
+    /// "scissors" or "knife".
     #[wasm_bindgen(getter)]
     pub fn tool(&self) -> String {
         match self.session.tool() {
@@ -1223,6 +1318,8 @@ impl Editor {
             Tool::Eyedropper => "eyedropper",
             Tool::Hand => "hand",
             Tool::Artboard => "artboard",
+            Tool::Scissors => "scissors",
+            Tool::Knife => "knife",
         }
         .to_owned()
     }
@@ -1244,10 +1341,12 @@ impl Editor {
             "eyedropper" => Tool::Eyedropper,
             "hand" => Tool::Hand,
             "artboard" => Tool::Artboard,
+            "scissors" => Tool::Scissors,
+            "knife" => Tool::Knife,
             _ => {
                 return Err(JsError::new(
                     "tool is select, direct, rect, ellipse, polygon, star, line, pen, pencil, \
-                     text, eyedropper or hand",
+                     text, eyedropper, hand, artboard, scissors or knife",
                 ));
             }
         };
@@ -1656,6 +1755,15 @@ impl Editor {
     }
 }
 
+/// A shape for the Pathfinder module.
+fn operand_json(shape: &graphicgene_core::boolean::Operand) -> Value {
+    json!({"id": encode_id(shape.id), "d": shape.path.to_svg(), "evenOdd": shape.even_odd})
+}
+
+fn path_data(d: &str) -> Result<BezPath, JsError> {
+    BezPath::from_svg(d).map_err(|e| JsError::new(&e.to_string()))
+}
+
 fn overlay_json(overlay: &Overlay, to_screen: Affine) -> Value {
     let point = |p: Point| {
         let s = to_screen * p;
@@ -1688,6 +1796,7 @@ fn overlay_json(overlay: &Overlay, to_screen: Affine) -> Value {
         "outlines": overlay.outlines.iter().map(path).collect::<Vec<_>>(),
         "hover": overlay.hover.as_ref().map(path),
         "marquee": overlay.marquee.map(rect),
+        "knife": overlay.knife.as_ref().map(path),
         "locked": overlay.locked,
         "gesture": overlay.gesture,
         "guides": overlay

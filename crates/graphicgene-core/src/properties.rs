@@ -217,7 +217,8 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
     let Some(frame) = Frame::of(doc, ids)? else {
         return Ok(None);
     };
-    let [top_left, ..] = frame.corners();
+    let (u, v) = frame.origin();
+    let top_left = frame.point_at(u, v);
     let (width, height) = frame.size();
     let rotation = if ids.len() == 1 {
         counter_clockwise_degrees(frame.angle())
@@ -938,7 +939,8 @@ fn frame_delta(frame: &Frame, count: usize, property: &Property) -> Option<Affin
     if !value.is_finite() {
         return None;
     }
-    let [top_left, ..] = frame.corners();
+    let (u, v) = frame.origin();
+    let top_left = frame.point_at(u, v);
     let (width, height) = frame.size();
     let delta = match *property {
         Property::X(x) => Affine::translate(Vec2::new(x - top_left.x, 0.0)),
@@ -969,14 +971,15 @@ fn stretch(new: f64, old: f64) -> Option<f64> {
     (old >= 1e-9).then(|| new.max(MIN_EXTENT) / old)
 }
 
-/// Scale in the frame's own space about its top-left corner, so a rotated
-/// node keeps its corner and its angle. `None` when neither factor changes
+/// Scale in the frame's own space about the corner its position is read
+/// from, so a rotated node keeps its corner and its angle. `None` when neither factor changes
 /// anything.
 fn scale_from_corner(frame: &Frame, sx: f64, sy: f64) -> Option<Affine> {
     if sx == 1.0 && sy == 1.0 {
         return None;
     }
-    let corner = Vec2::new(frame.rect.x0, frame.rect.y0);
+    let (u, v) = frame.origin();
+    let corner = frame.local_at(u, v).to_vec2();
     let scale =
         Affine::translate(corner) * Affine::scale_non_uniform(sx, sy) * Affine::translate(-corner);
     Some(frame.transform * scale * frame.transform.inverse())

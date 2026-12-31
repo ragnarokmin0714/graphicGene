@@ -817,7 +817,8 @@ const GROUPS = {
 
     // Its handles: the bottom-right corner, then undo keeps it picked.
     await e.drag([1170, 200], [1250, 300]);
-    e.check((await e.status()).startsWith("400 × 300"), `a handle resizes it (${(await e.status()).split("\n")[0]})`);
+    // Zoomed out to fit both, a whole mouse pixel is more than one unit.
+    e.check(/^(399|400|401) × 300/.test(await e.status()), `a handle resizes it (${(await e.status()).split("\n")[0]})`);
     await e.shot("resized");
     await e.key(`${MOD}+z`);
     e.check((await e.status()).startsWith("320 × 200"), "undo puts it back");
@@ -844,6 +845,85 @@ const GROUPS = {
     await e.frames();
     const card = await e.page.locator('[data-artboard="Card"]').boundingBox();
     e.check(card.width > 600, `Go to fits it in the view (${Math.round(card.width)} px wide)`);
+  },
+
+  async paths(e) {
+    const until = async (count) => {
+      for (let i = 0; i < 60 && (await e.layers()) !== count; i++) await e.page.waitForTimeout(50);
+      return (await e.layers()) === count;
+    };
+    const box = async () => Promise.all(["X", "Y", "Width", "Height", "Rotation"].map((name) => e.value(name)));
+    // A shape that shows which way it faces: a square with a bite out of its left.
+    await e.key("r");
+    await e.drag([100, 100], [200, 200]);
+    await e.key("r");
+    await e.drag([80, 130], [140, 170]);
+    await e.key(`${MOD}+a`);
+    await e.press("Minus front");
+    e.check(await until(1), "a square with a bite out of its left");
+    const before = await box();
+    e.check((await e.pixel(110, 150))[0] === 255 && (await e.pixel(190, 150))[0] < 255, "open on the left");
+    await e.key("Shift+H");
+    e.check((await e.pixel(110, 150))[0] < 255 && (await e.pixel(190, 150))[0] === 255, "Shift+H flips it: open on the right");
+    e.check((await box()).join() === before.join(), `and its box reads the same (${await box()})`);
+    await e.key(`${MOD}+z`);
+    await e.press("Flip vertical");
+    e.check((await box()).join() === before.join(), `Flip vertical keeps it too (${await box()})`);
+    await e.shot("flipped");
+    await e.key(`${MOD}+a`, "Delete");
+
+    // The knife, across two shapes with nothing selected.
+    await e.key("r");
+    await e.drag([100, 100], [300, 160]);
+    await e.key("o");
+    await e.drag([100, 200], [300, 300]);
+    await e.key("Escape", "k");
+    e.check((await e.button("Knife").getAttribute("aria-pressed")) === "true", "K takes the knife");
+    await e.drag([200, 80], [210, 330], {
+      during: async () => {
+        await e.frames();
+        e.check((await e.page.getByTestId("knife").count()) === 1, "its stroke shows as it is drawn");
+        await e.shot("knife");
+      },
+    });
+    e.check(await until(4), `it cuts both in two (${await e.layers()} layers)`);
+    e.check((await e.status()).includes("4 selected"), "the pieces selected");
+    await e.shot("pieces");
+    await e.key(`${MOD}+z`);
+    e.check((await e.layers()) === 2, "in one undo step");
+    await e.drag([350, 80], [360, 330]);
+    await e.page.waitForTimeout(100);
+    e.check((await e.status()).includes("Nothing there to cut"), "a stroke that meets nothing says so");
+    await e.key("v", `${MOD}+a`, "Delete");
+
+    // The scissors: open a square, then part it, then join it again.
+    await e.key("r");
+    await e.drag([100, 100], [200, 200]);
+    await e.key("c");
+    await e.click(150, 100);
+    e.check((await e.layers()) === 1, "the scissors open a square");
+    await e.click(150, 200);
+    e.check((await e.layers()) === 2, "a second cut parts it");
+    await e.press("Join");
+    e.check((await e.layers()) === 1, "Join makes the two one");
+    await e.press("Join");
+    await e.press("Join");
+    e.check((await e.status()).includes("Join takes"), "a closed path has nothing to join");
+
+    // Offset, outside and in, then the stroke as a shape.
+    await e.key("v");
+    await e.set("Offset", 20);
+    await e.press("Offset path");
+    e.check(await until(2), "Offset path adds one");
+    e.check((await e.value("Width")) === "140", `20 out on every side (${await e.value("Width")})`);
+    e.check((await e.pixel(90, 150))[0] < 255, "drawn round the first");
+    await e.key(`${MOD}+z`);
+    await e.click(150, 150);
+    await e.press("Add stroke");
+    await e.set("Stroke width", 12);
+    await e.press("Outline stroke");
+    e.check((await e.layers()) === 3, `Outline stroke makes a group of fill and stroke (${await e.layers()} rows)`);
+    await e.shot("outlined");
   },
 
   async shortcuts(e) {

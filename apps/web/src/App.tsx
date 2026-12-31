@@ -23,7 +23,7 @@ import { useShortcutOverrides } from "@/useShortcutOverrides";
 import { Stage } from "@/Stage";
 import { StatusBar, type ViewActions } from "@/StatusBar";
 import { importSvg, looksLikeSvg, skippedNote } from "@/svgImport";
-import { combineSelection } from "@/pathfinder";
+import { combineSelection, cutWithKnife, loadPathfinder, offsetSelection } from "@/pathfinder";
 import { isPicture, loadMissingImages, pictureName, readPicture } from "@/images";
 import { ToolDock } from "@/ToolDock";
 import { useEditor } from "@/useEditor";
@@ -69,6 +69,10 @@ function hintFor(tool: Tool, mode: EditorMode | null): string | null {
       return "Drag on empty canvas to draw an artboard · Drag one to move it, with the artwork on it · Delete removes it";
     case "direct":
       return "Click a shape to edit its points, inside groups too · Drag a point, or the shape";
+    case "scissors":
+      return "Click an outline to cut it there";
+    case "knife":
+      return "Draw across shapes to cut them apart · Alt for a straight cut · Shift for 45° · With a selection, only that is cut";
     case "eyedropper":
       return "Click a layer: the selection takes its fill and stroke";
     case "hand":
@@ -243,6 +247,21 @@ export function App() {
           })
           .catch(() => setNotice("Pathfinder could not be loaded"));
       },
+      onFlip: (axis) => run((editor) => editor.flip(axis)),
+      onOffset: (distance) => {
+        void offsetSelection(run, distance)
+          .then((outcome) => {
+            if (outcome === "no-shape") setNotice("Select a shape to offset, and a distance other than 0");
+            if (outcome === "nothing-left") setNotice("Nothing fits that far inside");
+          })
+          .catch(() => setNotice("Offset Path could not be loaded"));
+      },
+      onOutlineStroke: () => {
+        if (run((editor) => editor.outlineStrokes()) === false) setNotice("Select a shape with a stroke to outline");
+      },
+      onJoin: () => {
+        if (run((editor) => editor.joinPaths()) === false) setNotice("Join takes one open path to close, or several to connect");
+      },
     }),
     [run],
   );
@@ -355,6 +374,18 @@ export function App() {
     if (!core || core.imagesVersion === imagesSeen.current) return;
     imagesSeen.current = core.imagesVersion;
     void loadMissingImages(core).then((added) => added && run(() => {}));
+  });
+
+  // The knife's cut is made by Pathfinder's module: fetched when the knife
+  // is picked up, so that the first cut does not wait for it.
+  useEffect(() => {
+    if (tool === "knife") loadPathfinder().catch(() => {});
+  }, [tool]);
+  useEffect(() => {
+    if (!editor.current?.knifeWaiting) return;
+    cutWithKnife(run)
+      .then((outcome) => outcome === "nothing-cut" && setNotice("Nothing there to cut: the knife takes filled or closed shapes, and only selected ones if any are"))
+      .catch(() => setNotice("The knife could not be loaded"));
   });
 
   // Restore the last session once the core is up and the storage is known.
@@ -656,6 +687,8 @@ export function App() {
       ]),
       { id: "tool.pen", key: "p", run: () => changeTool("pen") },
       { id: "tool.pencil", key: "n", run: () => changeTool("pencil") },
+      { id: "tool.scissors", key: "c", run: () => changeTool("scissors") },
+      { id: "tool.knife", key: "k", run: () => changeTool("knife") },
       { id: "tool.line", key: "\\", code: "Backslash", run: () => changeTool("line") },
       { id: "tool.text", key: "t", run: () => changeTool("text") },
       // Illustrator's paint keys: D for the defaults, Shift+X to swap.
@@ -678,8 +711,13 @@ export function App() {
           if (text) run((editor) => editor.pasteAt(text, place));
         },
       })),
-      // Photoshop's binding for the same thing.
-      { id: "edit.duplicate", key: "j", mod: true, run: layerActions.duplicate },
+      // Ctrl+J duplicates in Photoshop and joins in Illustrator; the other is a Shift away.
+      { id: "edit.duplicate", key: "j", mod: true, keymap: "default", run: layerActions.duplicate },
+      { id: "edit.duplicate", key: "j", mod: true, shift: true, keymap: "illustrator", run: layerActions.duplicate },
+      { id: "path.join", key: "j", mod: true, keymap: "illustrator", run: arrangeActions.onJoin },
+      { id: "path.join", key: "j", mod: true, shift: true, keymap: "default", run: arrangeActions.onJoin },
+      { id: "arrange.flipHorizontal", key: "h", shift: true, run: () => arrangeActions.onFlip("horizontal") },
+      { id: "arrange.flipVertical", key: "v", shift: true, run: () => arrangeActions.onFlip("vertical") },
       { id: "text.outlines", key: "o", mod: true, shift: true, run: layerActions.outlineText },
       { id: "arrange.group", key: "g", mod: true, run: layerActions.group },
       { id: "arrange.ungroup", key: "g", mod: true, shift: true, run: layerActions.ungroup },
@@ -720,6 +758,7 @@ export function App() {
       ...arrows,
       // No keys of their own, as in Illustrator: the shortcuts page can give them some.
       ...(["polygon", "star"] as const).map((shape) => ({ id: `tool.${shape}`, run: () => changeTool(shape) })),
+      { id: "path.outlineStroke", run: arrangeActions.onOutlineStroke },
       ...(["unite", "minusFront", "intersect", "exclude"] as const).map((how) => ({
         id: `path.${how}`,
         run: () => arrangeActions.onCombine(how),
