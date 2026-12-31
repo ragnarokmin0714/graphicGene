@@ -262,6 +262,7 @@ export function Stage({ editor, revision, run, tool, nextFill, view, menu }: Pro
     if (tool === "pen") return PEN_CURSOR;
     if (tool === "eyedropper") return EYEDROPPER_CURSOR;
     if (tool === "direct") return "default";
+    if (tool === "artboard") return artboardHandle(overlay, p)?.cursor ?? "crosshair";
     if (tool !== "select") return "crosshair";
     if (mode === "path") return "default";
     const target = handleTarget(overlay, p);
@@ -304,7 +305,12 @@ export function Stage({ editor, revision, run, tool, nextFill, view, menu }: Pro
       setCursor(axis === "vertical" ? "ew-resize" : "ns-resize");
       return;
     }
-    const target = tool === "select" && mode === null ? handleTarget(overlay, p) : null;
+    const target =
+      tool === "select" && mode === null
+        ? handleTarget(overlay, p)
+        : tool === "artboard"
+          ? artboardHandle(overlay, p)
+          : null;
     // A guide under the press moves, unless a handle is there first.
     const guide = !target && (tool === "select" || tool === "direct") && mode === null ? guideAt(overlay, p) : null;
     if (guide) {
@@ -705,6 +711,12 @@ function TextField({ text, run }: { text: TextOverlay; run: Props["run"] }) {
 function handleTarget(overlay: Overlay | null, p: Point) {
   if (!overlay || overlay.locked) return null;
   return gradientHandleAt(overlay.gradient, p) ?? (overlay.frame ? handleAt(overlay.frame, p) : null);
+}
+
+/** The handle of the picked artboard under `p`; one resizes it, and it does not turn. */
+function artboardHandle(overlay: Overlay | null, p: Point) {
+  const target = overlay?.frame && overlay.artboards.some((b) => b.selected) ? handleAt(overlay.frame, p) : null;
+  return target?.kind === "scale" ? target : null;
 }
 
 function OverlayLayer({ overlay }: { overlay: Overlay }) {

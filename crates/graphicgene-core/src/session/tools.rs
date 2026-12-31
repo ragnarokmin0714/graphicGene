@@ -134,7 +134,7 @@ impl Session {
             return Ok(());
         }
         if self.tool == Tool::Artboard {
-            self.artboard_press(point)?;
+            self.artboard_press(point, grab)?;
             self.route = Some(Route::Artboard);
             self.last_route = Some(Route::Artboard);
             return Ok(());
@@ -217,7 +217,7 @@ impl Session {
                     *end = point;
                 }
             }
-            Some(Route::Artboard) => self.artboard_move(point)?,
+            Some(Route::Artboard) => self.artboard_move(point, modifiers)?,
             None if self.tool == Tool::Pen => return Ok(self.pen_hover(point, at.pick_tolerance)),
             None if matches!(self.tool, Tool::Select | Tool::Direct) && self.mode().is_none() => {
                 return self.hover(point, at.hit_tolerance);

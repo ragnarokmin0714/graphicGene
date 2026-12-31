@@ -7,7 +7,7 @@ use graphicgene_core::color::LinearRgba;
 use graphicgene_core::geom::{Point, Rect, Shape, Size};
 use graphicgene_core::gesture::Modifiers;
 use graphicgene_core::node::{Node, NodeId};
-use graphicgene_core::session::{Pointer, Session, Tool};
+use graphicgene_core::session::{Grab, Pointer, Session, Tool};
 
 fn at(x: f64, y: f64) -> Pointer {
     Pointer {
@@ -171,4 +171,120 @@ fn artboards_are_saved() {
         Size::new(800.0, 600.0),
         "the first's size"
     );
+}
+
+fn grab(session: &mut Session, u: f64, v: f64, from: (f64, f64), to: (f64, f64), keys: Modifiers) {
+    session
+        .pointer_down(
+            at(from.0, from.1),
+            Some(Grab::Scale { u, v }),
+            LinearRgba::BLACK,
+        )
+        .unwrap();
+    session
+        .pointer_move(Pointer {
+            modifiers: keys,
+            ..at(to.0, to.1)
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_handle_resizes_the_artboard_and_leaves_the_artwork() {
+    let mut session = Session::new();
+    let layer = square(&mut session, Rect::new(10.0, 10.0, 60.0, 60.0));
+    let board = session.document().artboards()[0].id;
+    assert!(session.select_artboard(board).unwrap());
+    assert_eq!(session.tool(), Tool::Artboard);
+
+    // Pressed two units off the handle: the corner does not jump there.
+    let none = Modifiers::default();
+    grab(&mut session, 1.0, 1.0, (802.0, 601.0), (502.4, 401.0), none);
+    assert_eq!(rects(&session), [[0.0, 0.0, 500.0, 400.0]]);
+    session.pointer_up().unwrap();
+    assert_eq!(rects(&session), [[0.0, 0.0, 500.0, 400.0]]);
+    let b = session.document().world_bounds(layer).unwrap();
+    assert_eq!((b.x0, b.y0), (10.0, 10.0));
+    session.undo().unwrap();
+    assert_eq!(rects(&session), [[0.0, 0.0, 800.0, 600.0]]);
+
+    // The left edge moves its place as well as its width.
+    grab(&mut session, 0.0, 0.5, (0.0, 300.0), (100.0, 0.0), none);
+    session.pointer_up().unwrap();
+    assert_eq!(rects(&session), [[100.0, 0.0, 800.0, 600.0]]);
+    session.undo().unwrap();
+
+    let shift = Modifiers {
+        shift: true,
+        ..none
+    };
+    grab(
+        &mut session,
+        1.0,
+        1.0,
+        (800.0, 600.0),
+        (1600.0, 700.0),
+        shift,
+    );
+    assert_eq!(rects(&session), [[0.0, 0.0, 1600.0, 1200.0]]);
+    session.pointer_cancel().unwrap();
+    assert_eq!(rects(&session), [[0.0, 0.0, 800.0, 600.0]], "put back");
+
+    let alt = Modifiers { alt: true, ..none };
+    grab(&mut session, 1.0, 0.5, (800.0, 300.0), (900.0, 300.0), alt);
+    session.pointer_up().unwrap();
+    assert_eq!(rects(&session), [[-100.0, 0.0, 900.0, 600.0]]);
+
+    // Dragged past the far side, it stays an artboard.
+    grab(
+        &mut session,
+        1.0,
+        1.0,
+        (900.0, 600.0),
+        (-900.0, -900.0),
+        none,
+    );
+    session.pointer_up().unwrap();
+    assert_eq!(rects(&session), [[-100.0, 0.0, -99.0, 1.0]]);
+}
+
+#[test]
+fn artboards_are_added_beside_the_rest_and_put_in_order() {
+    let mut session = Session::new();
+    let first = session.document().artboards()[0].id;
+    let second = session.add_artboard().unwrap();
+    let third = session.add_artboard().unwrap();
+    assert_eq!(
+        rects(&session)[1..],
+        [[840.0, 0.0, 1640.0, 600.0], [1680.0, 0.0, 2480.0, 600.0]]
+    );
+    assert_eq!(session.current_artboard().unwrap().id, third);
+    let names = |s: &Session| -> Vec<String> {
+        s.document()
+            .artboards()
+            .into_iter()
+            .map(|b| b.name)
+            .collect()
+    };
+    assert_eq!(names(&session), ["Artboard 1", "Artboard 2", "Artboard 3"]);
+
+    assert!(session.move_artboard(third, 0).unwrap());
+    assert!(!session.move_artboard(third, 0).unwrap());
+    let order: Vec<NodeId> = session
+        .document()
+        .artboards()
+        .iter()
+        .map(|b| b.id)
+        .collect();
+    assert_eq!(order, [third, first, second]);
+    session.undo().unwrap();
+
+    // A name in use is not given twice.
+    session.select_artboard(second).unwrap();
+    session.delete_selection().unwrap();
+    session.add_artboard().unwrap();
+    assert_eq!(names(&session), ["Artboard 1", "Artboard 3", "Artboard 4"]);
+    // Only artboards are picked as such.
+    let layer = square(&mut session, Rect::new(0.0, 0.0, 5.0, 5.0));
+    assert!(!session.select_artboard(layer).unwrap());
 }

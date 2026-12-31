@@ -1632,7 +1632,7 @@ impl Session {
         self.end_interaction()?;
         let side = |v: f64| {
             if v.is_finite() {
-                v.clamp(1.0, 100_000.0)
+                v.clamp(1.0, artboard::MAX_SIDE)
             } else {
                 1.0
             }

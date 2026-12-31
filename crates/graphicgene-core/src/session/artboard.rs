@@ -1,16 +1,23 @@
 //! The artboard tool, as Illustrator's: a drag on empty canvas draws a new
 //! artboard; a press on one picks it, and dragging moves it, with the
 //! artwork that lies wholly on it — Illustrator's "move artwork with
-//! artboard", on by default there too. Picked, an artboard is the current
+//! artboard", on by default there too. A press on a handle of the one
+//! picked resizes it, leaving the artwork where it is. Picked, an artboard is the current
 //! one (`Session::current_artboard`): what the panel's artboard fields set
 //! and a one-artboard export draws.
 
 use crate::command::Command;
 use crate::error::Result;
-use crate::geom::{Affine, Point, Rect, Vec2};
-use crate::node::{Node, NodeId};
+use crate::geom::{Affine, Point, Rect, Size, Vec2};
+use crate::gesture::Modifiers;
+use crate::node::{Node, NodeId, NodeKind};
 
-use super::Session;
+use super::{Grab, Session, Tool};
+
+/// An artboard's longest side.
+pub(super) const MAX_SIDE: f64 = 100_000.0;
+/// Room between an artboard and one added beside it.
+const GAP: f64 = 40.0;
 
 /// An artboard tool press, until it is released.
 #[derive(Debug, Clone)]
@@ -23,10 +30,147 @@ pub(super) enum ArtboardDrag {
         start: Point,
         moving: Vec<(NodeId, Affine)>,
     },
+    /// From on a handle, at unit coordinates `(u, v)` of the artboard as it
+    /// was.
+    Resize {
+        id: NodeId,
+        was: Rect,
+        u: f64,
+        v: f64,
+        /// How far the press was from the handle itself.
+        off: Vec2,
+    },
+}
+
+/// `was` with the handle at `(u, v)` brought to `to`: whole units, never
+/// turned inside out. Shift keeps its proportions, Alt its centre.
+fn resized(was: Rect, u: f64, v: f64, to: Point, modifiers: Modifiers) -> Rect {
+    // How far the dragged side goes from the side that stays, or from the
+    // centre: 1 where it was.
+    let grow = |unit: f64, from: f64, size: f64, to: f64| {
+        let still = if modifiers.alt { 0.5 } else { 1.0 - unit };
+        if unit == 0.5 {
+            1.0
+        } else {
+            (to - (from + still * size)) / ((unit - still) * size)
+        }
+    };
+    let mut x = grow(u, was.x0, was.width(), to.x);
+    let mut y = grow(v, was.y0, was.height(), to.y);
+    if modifiers.shift {
+        let both = if u == 0.5 {
+            y
+        } else if v == 0.5 {
+            x
+        } else {
+            x.max(y)
+        };
+        (x, y) = (both, both);
+    }
+    let side = |unit: f64, from: f64, size: f64, by: f64| {
+        let new = (size * by).round().clamp(1.0, MAX_SIDE);
+        let still = if modifiers.alt || unit == 0.5 {
+            0.5
+        } else {
+            1.0 - unit
+        };
+        let from = (from + still * (size - new)).round();
+        (from, from + new)
+    };
+    let (x0, x1) = side(u, was.x0, was.width(), x);
+    let (y0, y1) = side(v, was.y0, was.height(), y);
+    Rect::new(x0, y0, x1, y1)
 }
 
 impl Session {
-    pub(super) fn artboard_press(&mut self, point: Point) -> Result<()> {
+    /// Pick an artboard, as a press on it with the artboard tool does: from
+    /// a list of them. The tool comes to hand, since it is what works on
+    /// what is picked.
+    pub fn select_artboard(&mut self, id: NodeId) -> Result<bool> {
+        if !self.document.is_artboard(id) {
+            return Ok(false);
+        }
+        self.set_tool(Tool::Artboard)?;
+        self.selection.set([id]);
+        self.active_artboard = Some(id);
+        Ok(true)
+    }
+
+    /// Add an artboard right of all the others, the current one's size, and
+    /// pick it. One undo step.
+    pub fn add_artboard(&mut self) -> Result<NodeId> {
+        self.end_interaction()?;
+        let like = self.current_artboard()?.rect;
+        let right = self
+            .document
+            .artboards()
+            .iter()
+            .map(|b| b.rect.x1)
+            .fold(like.x1, f64::max);
+        let corner = Point::new((right + GAP).round(), like.y0);
+        let id = self.insert_artboard(corner, like.size())?;
+        self.select_artboard(id)?;
+        Ok(id)
+    }
+
+    /// Put an artboard at `index` in their order, which is the order of a
+    /// PDF's pages. One undo step; false if it is there already.
+    pub fn move_artboard(&mut self, id: NodeId, index: usize) -> Result<bool> {
+        self.end_interaction()?;
+        let boards = self.document.boards();
+        let order = self.document.children_of(boards)?;
+        let index = index.min(order.len().saturating_sub(1));
+        let Some(at) = order.iter().position(|&b| b == id) else {
+            return Ok(false);
+        };
+        if at == index {
+            return Ok(false);
+        }
+        self.execute(Command::Batch(vec![
+            Command::Detach { id },
+            Command::Attach {
+                id,
+                parent: boards,
+                index,
+            },
+        ]))?;
+        Ok(true)
+    }
+
+    /// A new artboard, last in order, under the first free "Artboard N".
+    fn insert_artboard(&mut self, corner: Point, size: Size) -> Result<NodeId> {
+        let taken = self.document.artboards();
+        let name = (taken.len() + 1..)
+            .map(|n| format!("Artboard {n}"))
+            .find(|name| taken.iter().all(|b| b.name != *name))
+            .expect("numbers do not run out");
+        let mut node = Node::artboard(name, size.width, size.height);
+        node.common.transform = Affine::translate(corner.to_vec2());
+        let parent = self.document.boards();
+        self.execute(Command::InsertNode {
+            parent,
+            index: taken.len(),
+            node: Box::new(node),
+        })?;
+        Ok(self.document.children_of(parent)?[taken.len()])
+    }
+
+    pub(super) fn artboard_press(&mut self, point: Point, grab: Option<Grab>) -> Result<()> {
+        if let Some(Grab::Scale { u, v }) = grab
+            && let [id] = *self.selection.ids()
+            && let Some(board) = self.document.artboards().into_iter().find(|b| b.id == id)
+        {
+            let was = board.rect;
+            let handle = Point::new(was.x0 + u * was.width(), was.y0 + v * was.height());
+            self.artboard_drag = Some(ArtboardDrag::Resize {
+                id,
+                was,
+                u,
+                v,
+                off: point - handle,
+            });
+            return Ok(());
+        }
         // The topmost artboard under the press: the last in order.
         let picked = self
             .document
@@ -65,8 +209,13 @@ impl Session {
         Ok(())
     }
 
-    pub(super) fn artboard_move(&mut self, point: Point) -> Result<()> {
+    pub(super) fn artboard_move(&mut self, point: Point, modifiers: Modifiers) -> Result<()> {
         match &mut self.artboard_drag {
+            Some(ArtboardDrag::Resize { id, was, u, v, off }) => {
+                let rect = resized(*was, *u, *v, point - *off, modifiers);
+                let id = *id;
+                self.place_artboard(id, rect)?;
+            }
             Some(ArtboardDrag::Draw { now, .. }) => *now = point,
             Some(ArtboardDrag::Move { start, moving }) => {
                 let shift = Affine::translate(point - *start);
@@ -90,21 +239,9 @@ impl Session {
                     self.selection.clear();
                     return Ok(());
                 }
-                let boards = self.document.boards();
-                let count = self.document.artboards().len();
-                let mut node = Node::artboard(
-                    format!("Artboard {}", count + 1),
-                    rect.width().round(),
-                    rect.height().round(),
-                );
-                let corner = Vec2::new(rect.x0.round(), rect.y0.round());
-                node.common.transform = Affine::translate(corner);
-                self.execute(Command::InsertNode {
-                    parent: boards,
-                    index: count,
-                    node: Box::new(node),
-                })?;
-                let id = self.document.children_of(boards)?[count];
+                let corner = Point::new(rect.x0.round(), rect.y0.round());
+                let size = Size::new(rect.width().round(), rect.height().round());
+                let id = self.insert_artboard(corner, size)?;
                 self.selection.set([id]);
                 self.active_artboard = Some(id);
             }
@@ -123,17 +260,54 @@ impl Session {
                     self.execute(Command::Batch(commands))?;
                 }
             }
+            Some(ArtboardDrag::Resize { id, was, .. }) => {
+                let now = self
+                    .document
+                    .artboards()
+                    .into_iter()
+                    .find(|b| b.id == id)
+                    .map_or(was, |b| b.rect);
+                if now != was {
+                    // Back as it was, so the command records the change.
+                    self.place_artboard(id, was)?;
+                    self.execute(Command::Batch(vec![
+                        Command::SetTransform {
+                            id,
+                            transform: Affine::translate(now.origin().to_vec2()),
+                        },
+                        Command::SetArtboard {
+                            id,
+                            size: now.size(),
+                        },
+                    ]))?;
+                }
+            }
             None => {}
+        }
+        Ok(())
+    }
+
+    /// Write an artboard's place and size, unrecorded: a drag's preview.
+    fn place_artboard(&mut self, id: NodeId, rect: Rect) -> Result<()> {
+        let node = self.document.get_mut(id)?;
+        node.common.transform = Affine::translate(rect.origin().to_vec2());
+        if let NodeKind::Artboard(board) = &mut node.kind {
+            board.width = rect.width();
+            board.height = rect.height();
         }
         Ok(())
     }
 
     /// Put an artboard drag back as it was.
     pub(super) fn artboard_cancel(&mut self) -> Result<()> {
-        if let Some(ArtboardDrag::Move { moving, .. }) = self.artboard_drag.take() {
-            for (id, original) in moving {
-                self.document.get_mut(id)?.common.transform = original;
+        match self.artboard_drag.take() {
+            Some(ArtboardDrag::Move { moving, .. }) => {
+                for (id, original) in moving {
+                    self.document.get_mut(id)?.common.transform = original;
+                }
             }
+            Some(ArtboardDrag::Resize { id, was, .. }) => self.place_artboard(id, was)?,
+            Some(ArtboardDrag::Draw { .. }) | None => {}
         }
         Ok(())
     }

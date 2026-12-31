@@ -6,6 +6,7 @@ import { SWATCHES } from "@/color";
 import type { EditorMode, Tool } from "@/editor";
 import { encodePng } from "@/files";
 import { fontFile, loadBaseFonts, loadMissingFonts, showDocumentFonts } from "@/fonts";
+import { ArtboardList, type BoardRow } from "@/ArtboardList";
 import { Header } from "@/Header";
 import { type LayerActions, LayerPanel } from "@/LayerPanel";
 import { detectPlatform, type OpenedFile, type Platform } from "@/platform";
@@ -244,6 +245,42 @@ export function App() {
       },
     }),
     [run],
+  );
+
+  // By content: the panel it sits in is not rebuilt while nothing in it changes.
+  const boardRows = JSON.stringify(
+    core?.artboards().map(({ id, name, rect: [x0, y0, x1, y1] }) => ({ id, name, width: x1 - x0, height: y1 - y0 })) ?? [],
+  );
+  const boardPicked = core?.artboardPicked ?? false;
+  const artboardList = useMemo(
+    () => (
+      <ArtboardList
+        artboards={JSON.parse(boardRows) as BoardRow[]}
+        current={artboard.id}
+        picked={boardPicked}
+        actions={{
+          select: (id) => run((editor) => editor.selectArtboard(id)),
+          show: (id) =>
+            run((editor) => {
+              editor.selectArtboard(id);
+              editor.zoomToFit();
+            }),
+          add: () =>
+            run((editor) => {
+              editor.addArtboard();
+              editor.zoomToFitAll();
+            }),
+          rename: (id, name) => run((editor) => editor.rename(id, name)),
+          move: (id, index) => run((editor) => editor.moveArtboard(id, index)),
+          remove: (id) =>
+            run((editor) => {
+              editor.selectArtboard(id);
+              editor.deleteSelection();
+            }),
+        }}
+      />
+    ),
+    [boardRows, artboard.id, boardPicked, run],
   );
 
   const undo = () => run((editor) => editor.undo());
@@ -773,7 +810,7 @@ export function App() {
         )}
 
         <main className="flex min-h-0 flex-1">
-          <LayerPanel layers={layers} actions={layerActions} />
+          <LayerPanel layers={layers} actions={layerActions} footer={artboardList} />
           {/* The backdrop colour shows only until the core's first frame. */}
           <section className="bg-canvas-backdrop relative min-w-0 flex-1">
             <Stage

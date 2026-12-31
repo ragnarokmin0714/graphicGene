@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import type { Arrangement, DropPlace, LayerRow } from "@/editor";
-import { MenuKey } from "@/keys";
+import { MenuKey, useKeyLabel } from "@/keys";
 
 /** What the panel asks of the core; each is one undo step, except selecting. */
 export type LayerActions = {
@@ -53,6 +53,8 @@ type Props = {
   /** Read by the caller and cached on the core's `layersVersion`. */
   layers: LayerRow[];
   actions: LayerActions;
+  /** What sits under the rows: the artboards. */
+  footer?: React.ReactNode;
 };
 
 /** Indent per tree level, in px. Derived from data, so it is an inline style. */
@@ -78,7 +80,7 @@ type Drop = { id: string; place: DropPlace };
  * Rows are `h-row` (28px) — the density token, not an ad-hoc height — so that
  * every future list in the app lines up without anyone re-deciding.
  */
-export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
+export const LayerPanel = memo(function LayerPanel({ layers, actions, footer }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -318,6 +320,7 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions }: Props) {
           ))}
         </ul>
       )}
+      {footer}
     </aside>
   );
 });
@@ -378,7 +381,15 @@ function RowToggle({
  * The row's name, being edited: Enter or leaving the field keeps it,
  * Escape puts the old one back. The core ignores a blank or unchanged name.
  */
-function RenameInput({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+export function RenameInput({
+  name,
+  onDone,
+  label = "Layer name",
+}: {
+  name: string;
+  onDone: (name: string | null) => void;
+  label?: string;
+}) {
   const done = useRef(false);
   const finish = (value: string | null) => {
     if (done.current) return;
@@ -387,7 +398,7 @@ function RenameInput({ name, onDone }: { name: string; onDone: (name: string | n
   };
   return (
     <input
-      aria-label="Layer name"
+      aria-label={label}
       defaultValue={name}
       autoFocus
       spellCheck={false}
@@ -409,6 +420,7 @@ function RenameInput({ name, onDone }: { name: string; onDone: (name: string | n
 }
 
 function EmptyState() {
+  const keys = [useKeyLabel("tool.rect"), useKeyLabel("tool.ellipse"), useKeyLabel("tool.pen")];
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 pb-12 text-center">
       <div className="bg-muted text-muted-foreground mb-1 grid size-9 place-items-center rounded-lg">
@@ -416,7 +428,14 @@ function EmptyState() {
       </div>
       <p className="font-medium">No layers yet</p>
       <p className="text-muted-foreground leading-relaxed">
-        Press <Kbd>R</Kbd>, <Kbd>O</Kbd> or <Kbd>P</Kbd>, then draw on the artboard.
+        Press{" "}
+        {keys.map((key, i) => (
+          <span key={i}>
+            {i > 0 && (i < keys.length - 1 ? ", " : " or ")}
+            <Kbd>{key ?? "–"}</Kbd>
+          </span>
+        ))}
+        , then draw on the artboard.
       </p>
     </div>
   );

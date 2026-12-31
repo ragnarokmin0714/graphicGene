@@ -151,6 +151,29 @@ impl Editor {
         self.session.set_artboard(width, height).map_err(to_js)
     }
 
+    /// Pick an artboard, by id, taking up the artboard tool.
+    #[wasm_bindgen(js_name = selectArtboard)]
+    pub fn select_artboard(&mut self, id: &str) -> Result<bool, JsError> {
+        let id = self.id(id)?;
+        self.session.select_artboard(id).map_err(to_js)
+    }
+
+    /// Add an artboard beside the others, the current one's size, and pick
+    /// it.
+    #[wasm_bindgen(js_name = addArtboard)]
+    pub fn add_artboard(&mut self) -> Result<String, JsError> {
+        Ok(encode_id(self.session.add_artboard().map_err(to_js)?))
+    }
+
+    /// Put an artboard at `index` in their order; false if it is there.
+    #[wasm_bindgen(js_name = moveArtboard)]
+    pub fn move_artboard(&mut self, id: &str, index: u32) -> Result<bool, JsError> {
+        let id = self.id(id)?;
+        self.session
+            .move_artboard(id, index as usize)
+            .map_err(to_js)
+    }
+
     /// The current artboard's size in document units (see
     /// `Session::current_artboard`).
     #[wasm_bindgen(getter, js_name = artboardWidth)]

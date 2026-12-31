@@ -454,12 +454,12 @@ impl Document {
         }
     }
 
-    /// Whether `id` is reachable from the root. Undo detaches rather than
+    /// Whether `id` is reachable from the root, or is an artboard. Undo detaches rather than
     /// deletes, so a live id is not necessarily part of the document.
     pub fn is_attached(&self, id: NodeId) -> bool {
         let mut cursor = id;
         loop {
-            if cursor == self.root {
+            if cursor == self.root || Some(cursor) == self.boards {
                 return true;
             }
             match self.nodes.get(cursor).and_then(|node| node.common.parent) {

@@ -806,6 +806,44 @@ const GROUPS = {
     e.check(names.sort().join() === "graphicgene-Artboard-1.svg,graphicgene-Card.svg", `every artboard exports (${names})`);
     const pdf = await e.export("PDF");
     e.check((pdf.data.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length === 2, "a PDF has a page for each");
+
+    // The list under the layers.
+    const boards = e.page.locator('section[aria-label="Artboards"] [role="listitem"]');
+    const names2 = () => boards.evaluateAll((rows) => rows.map((r) => r.dataset.board).join());
+    e.check((await names2()) === "Artboard 1,Card", `the artboards are listed (${await names2()})`);
+    await boards.nth(1).click();
+    e.check((await e.button("Artboard").getAttribute("aria-pressed")) === "true", "a click picks one, with its tool");
+    e.check((await e.page.locator('[data-board="Card"][data-selected]').count()) === 1, "and shows it picked");
+
+    // Its handles: the bottom-right corner, then undo keeps it picked.
+    await e.drag([1170, 200], [1250, 300]);
+    e.check((await e.status()).startsWith("400 × 300"), `a handle resizes it (${(await e.status()).split("\n")[0]})`);
+    await e.shot("resized");
+    await e.key(`${MOD}+z`);
+    e.check((await e.status()).startsWith("320 × 200"), "undo puts it back");
+    e.check((await e.page.locator('[data-board="Card"][data-selected]').count()) === 1, "and leaves it picked");
+
+    await boards.nth(1).click({ button: "right" });
+    await e.menuItem("Move up").click();
+    await e.frames();
+    e.check((await names2()) === "Card,Artboard 1", `it moves up the order (${await names2()})`);
+    await e.press("Add artboard");
+    e.check((await names2()) === "Card,Artboard 1,Artboard 3" || (await names2()) === "Card,Artboard 1,Artboard 2", `one is added (${await names2()})`);
+    await boards.nth(2).dblclick();
+    await e.field("Artboard in list").fill("Poster");
+    await e.field("Artboard in list").press("Enter");
+    await e.frames();
+    e.check((await names2()) === "Card,Artboard 1,Poster", `and renamed in the list (${await names2()})`);
+    await e.shot("list");
+    await boards.nth(2).click({ button: "right" });
+    await e.menuItem("Delete").click();
+    await e.frames();
+    e.check((await boards.count()) === 2, "and deleted from it");
+    await boards.nth(0).hover();
+    await e.button("Go to Card").click();
+    await e.frames();
+    const card = await e.page.locator('[data-artboard="Card"]').boundingBox();
+    e.check(card.width > 600, `Go to fits it in the view (${Math.round(card.width)} px wide)`);
   },
 
   async shortcuts(e) {

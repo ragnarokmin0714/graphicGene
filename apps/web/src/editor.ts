@@ -968,6 +968,21 @@ export class EditorHandle {
     return JSON.parse(this.inner.artboards()) as { id: string; name: string; rect: [number, number, number, number] }[];
   }
 
+  /** Pick an artboard, taking up the artboard tool. */
+  selectArtboard(id: string): boolean {
+    return this.inner.selectArtboard(id);
+  }
+
+  /** A new artboard beside the others, the current one's size, picked: one undo step. */
+  addArtboard(): string {
+    return this.inner.addArtboard();
+  }
+
+  /** Put an artboard at `index` in their order, a PDF's page order: one undo step. */
+  moveArtboard(id: string, index: number): boolean {
+    return this.inner.moveArtboard(id, index);
+  }
+
   /** Fit every artboard in the view. */
   zoomToFitAll(): void {
     this.inner.zoomToFitAll();
