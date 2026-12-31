@@ -1349,7 +1349,9 @@ impl Session {
             if crate::symbols::symbol_of(&self.document, id).is_some() {
                 return Ok(false);
             }
-            self.execute(Command::SetSymbol { id, symbol })?;
+            let mut commands = vec![Command::SetSymbol { id, symbol }];
+            crate::symbols::forget_own(&self.document, id, &mut commands)?;
+            self.execute(Command::Batch(commands))?;
             return Ok(true);
         }
         let mut group = Node::group("Symbol");
@@ -1359,19 +1361,47 @@ impl Session {
         else {
             return Ok(false);
         };
-        self.execute(command)?;
+        let mut commands = vec![command];
+        for &id in self.selection.ids() {
+            if crate::symbols::symbol_of(&self.document, id).is_none() {
+                crate::symbols::forget_own(&self.document, id, &mut commands)?;
+            }
+        }
+        self.execute(Command::Batch(commands))?;
         self.selection.set([group]);
         Ok(true)
+    }
+
+    /// Whether the selected layers, each inside a symbol's instance, keep
+    /// their text (`text`), or their fill and stroke, for themselves. What
+    /// is no longer kept goes back to what the other instances have. One
+    /// undo step; false when nothing changes.
+    pub fn set_own(&mut self, text: bool, on: bool) -> Result<bool> {
+        self.end_interaction()?;
+        let mut commands = Vec::new();
+        for &id in self.selection.ids() {
+            let Some(mut own) = crate::symbols::own_of(&self.document, id) else {
+                continue;
+            };
+            if !text {
+                own.paint = on;
+            } else if matches!(self.document.get(id)?.kind, NodeKind::Text(_)) {
+                own.text = on;
+            }
+            commands.extend(crate::symbols::own_commands(&self.document, id, own)?);
+        }
+        self.execute_all(commands)
     }
 
     /// The selected instances stop following their symbol. One undo step;
     /// false without one.
     pub fn break_symbol_link(&mut self) -> Result<bool> {
         self.end_interaction()?;
-        let commands = self
-            .selected_instances()
-            .map(|(id, _)| Command::SetSymbol { id, symbol: None })
-            .collect();
+        let mut commands = Vec::new();
+        for (id, _) in self.selected_instances() {
+            commands.push(Command::SetSymbol { id, symbol: None });
+            crate::symbols::forget_own(&self.document, id, &mut commands)?;
+        }
         self.execute_all(commands)
     }
 

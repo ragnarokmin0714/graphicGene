@@ -107,6 +107,11 @@ pub struct Properties {
     /// How many instances the one symbol selected has, the selected ones
     /// included; `None` when anything else is selected.
     pub instances: Option<usize>,
+    /// Whether the layers keep their fill and stroke for themselves, when
+    /// all are shapes and texts inside symbols' instances.
+    pub own_paint: Option<Shared<bool>>,
+    /// Likewise their text, of the texts among them.
+    pub own_text: Option<Shared<bool>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -303,6 +308,13 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         align: Shared::of(texts.iter().map(|t| t.style.align)).expect("some text"),
         width: Shared::of(texts.iter().map(|t| t.width)).expect("some text"),
     });
+    let own: Option<Vec<_>> = ids
+        .iter()
+        .map(|&id| {
+            let text = matches!(doc.get(id).ok()?.kind, NodeKind::Text(_));
+            Some((text, symbols::own_of(doc, id)?))
+        })
+        .collect();
     Ok(Some(Properties {
         count: ids.len(),
         x: top_left.x,
@@ -338,6 +350,16 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
             ),
             _ => None,
         },
+        own_paint: own
+            .as_ref()
+            .and_then(|own| Shared::of(own.iter().map(|(_, own)| own.paint))),
+        own_text: own.and_then(|own| {
+            Shared::of(
+                own.iter()
+                    .filter(|(text, _)| *text)
+                    .map(|(_, own)| own.text),
+            )
+        }),
     }))
 }
 

@@ -959,6 +959,19 @@ const GROUPS = {
     await e.key(`${MOD}+z`);
     const back = [await e.pixel(130, 130), await e.pixel(330, 130), await e.pixel(130, 330)];
     e.check(back.every((c) => like(c, blue)), "and one undo takes it back everywhere");
+    // One copy keeps a colour of its own, then follows again.
+    await e.button("Colours only in this copy").click();
+    await e.page.getByRole("textbox", { name: /^Fill/ }).first().fill("#00ff00");
+    await e.page.keyboard.press("Enter");
+    await e.frames();
+    e.check(
+      like(await e.pixel(130, 330), [0, 255, 0]) && like(await e.pixel(130, 130), blue),
+      "a colour kept to one copy stays in it",
+    );
+    await e.shot("own");
+    await e.button("Colours only in this copy").click();
+    await e.frames();
+    e.check(like(await e.pixel(130, 330), blue), "and goes back to the others' when let go");
     await e.key("Escape", "v");
     await e.click(130, 130);
     e.check(await e.page.getByText("3 linked").isVisible(), "the panel counts the linked ones");
@@ -969,7 +982,7 @@ const GROUPS = {
     await e.press("Break symbol link");
     e.check((await symbolRows()) === 2, "a broken link leaves two");
     const saved = await e.doc();
-    e.check(saved.version === 10, "saved as version 10");
+    e.check(saved.version === 11, "saved as version 11");
   },
 
   async brush(e) {

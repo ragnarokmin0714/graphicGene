@@ -5,8 +5,9 @@ use graphicgene_core::geom::{Point, Rect, Shape, Vec2};
 use graphicgene_core::gesture::Modifiers;
 use graphicgene_core::node::{Node, NodeId, NodeKind};
 use graphicgene_core::paint::Paint;
-use graphicgene_core::properties::Property;
+use graphicgene_core::properties::{Property, Shared};
 use graphicgene_core::session::{Pointer, Session, Tool};
+use graphicgene_core::text::{TextNode, TextStyle};
 
 const RED: LinearRgba = LinearRgba::new(1.0, 0.0, 0.0, 1.0);
 const BLUE: LinearRgba = LinearRgba::new(0.0, 0.0, 1.0, 1.0);
@@ -302,4 +303,136 @@ fn one_group_becomes_a_symbol_as_it_is() {
     assert!(!session.create_symbol().unwrap(), "it is one already");
     session.undo().unwrap();
     assert_eq!(session.document().get(group).unwrap().common.symbol, None);
+}
+
+fn set_text(session: &mut Session, id: NodeId, words: &str) {
+    assert!(session.edit_text(id).unwrap());
+    session.preview_text(words).unwrap();
+    session.commit_text().unwrap();
+}
+
+fn text(session: &Session, id: NodeId) -> String {
+    match &session.document().get(id).unwrap().kind {
+        NodeKind::Text(text) => text.content.clone(),
+        other => panic!("not a text: {other:?}"),
+    }
+}
+
+/// A button — a box and its label — made a symbol, with two copies.
+fn buttons() -> (Session, [NodeId; 3]) {
+    let mut session = Session::new();
+    let base = add(&mut session, Rect::new(0.0, 0.0, 80.0, 24.0), RED);
+    let label = Node::text(
+        "Label",
+        TextNode::new("OK", TextStyle::default(), Some(LinearRgba::BLACK)),
+    );
+    let label = session.insert(label).unwrap();
+    select(&mut session, &[base, label]);
+    assert!(session.create_symbol().unwrap());
+    for _ in 0..2 {
+        session.duplicate_selection().unwrap();
+        session.nudge(Vec2::new(0.0, 40.0)).unwrap();
+    }
+    let ids = layers(&session).try_into().expect("three");
+    (session, ids)
+}
+
+#[test]
+fn a_copy_keeps_its_own_text_while_the_rest_follows() {
+    let (mut session, [a, b, c]) = buttons();
+    let label = |session: &Session, id| text(session, children(session, id)[1]);
+    let mine = children(&session, b)[1];
+    select(&mut session, &[mine]);
+    assert!(session.set_own(true, true).unwrap());
+    assert!(!session.set_own(true, true).unwrap(), "already");
+    set_text(&mut session, mine, "Cancel");
+    assert_eq!(
+        [a, b, c].map(|id| label(&session, id)),
+        ["OK", "Cancel", "OK"]
+    );
+
+    // The others' text goes round it; everything else reaches it.
+    let theirs = children(&session, a)[1];
+    set_text(&mut session, theirs, "Yes");
+    assert_eq!(
+        [a, b, c].map(|id| label(&session, id)),
+        ["Yes", "Cancel", "Yes"]
+    );
+    let base = children(&session, a)[0];
+    select(&mut session, &[base]);
+    session.set_property(Property::Fill(Some(BLUE))).unwrap();
+    for id in [b, c] {
+        let base = children(&session, id)[0];
+        let NodeKind::Vector(v) = &session.document().get(base).unwrap().kind else {
+            panic!("a box")
+        };
+        assert_eq!(v.fill, Some(BLUE.into()));
+    }
+    assert_eq!(label(&session, b), "Cancel");
+
+    // A layer put under the label moves its place, not whose text it is.
+    session.duplicate_selection().unwrap();
+    assert_eq!(children(&session, b).len(), 3);
+    let words = |session: &Session, id| {
+        let ids = children(session, id);
+        text(session, *ids.last().unwrap())
+    };
+    assert_eq!(
+        [a, b, c].map(|id| words(&session, id)),
+        ["Yes", "Cancel", "Yes"]
+    );
+
+    // Saved and loaded, and followed again: back to what the others say.
+    let json = session.save().unwrap();
+    let mut session = Session::new();
+    session.load(&json).unwrap();
+    let ids = layers(&session);
+    let mine = *children(&session, ids[1]).last().unwrap();
+    select(&mut session, &[mine]);
+    assert_eq!(
+        session.properties().unwrap().unwrap().own_text,
+        Some(Shared::Same(true))
+    );
+    assert!(session.set_own(true, false).unwrap());
+    assert_eq!(text(&session, mine), "Yes");
+    assert_eq!(session.selection().ids(), [mine], "still selected");
+    session.undo().unwrap();
+    assert_eq!(text(&session, mine), "Cancel", "one step");
+}
+
+#[test]
+fn a_copy_keeps_its_own_colours() {
+    let (mut session, first, second) = pair();
+    let mine = children(&session, second)[0];
+    select(&mut session, &[mine]);
+    let own = |session: &mut Session| session.properties().unwrap().unwrap().own_paint;
+    assert_eq!(own(&mut session), Some(Shared::Same(false)));
+    session.set_own(false, true).unwrap();
+    session.set_property(Property::Fill(Some(BLUE))).unwrap();
+    session.set_property(Property::StrokeColor(RED)).unwrap();
+    assert_eq!(
+        fills(&session, first),
+        [Some(RED.into()), Some(BLUE.into())]
+    );
+    assert_eq!(
+        fills(&session, second),
+        [Some(BLUE.into()), Some(BLUE.into())]
+    );
+    // Its shape and place still follow, both ways.
+    session.nudge(Vec2::new(0.0, 7.0)).unwrap();
+    let moved = bounds(&session, children(&session, first)[0]);
+    assert_eq!(moved.y0, 7.0);
+
+    // A copy of the copy keeps it too; a broken link forgets it.
+    select(&mut session, &[second]);
+    assert_eq!(own(&mut session), None, "not asked of an instance itself");
+    session.duplicate_selection().unwrap();
+    let third = session.selection().ids()[0];
+    assert_eq!(fills(&session, third), fills(&session, second));
+    session.break_symbol_link().unwrap();
+    let inside = children(&session, third)[0];
+    assert!(session.document().get(inside).unwrap().common.own.is_none());
+    select(&mut session, &[inside]);
+    assert_eq!(own(&mut session), None);
+    assert!(!session.set_own(false, true).unwrap());
 }

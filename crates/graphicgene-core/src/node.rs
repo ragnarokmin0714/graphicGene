@@ -167,7 +167,29 @@ pub struct NodeCommon {
     /// group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<u32>,
+    /// What the layer keeps of its own when the instance it is in follows
+    /// the others. Ignored outside an instance.
+    #[serde(default, skip_serializing_if = "Own::is_none")]
+    pub own: Own,
     pub parent: Option<NodeId>,
+}
+
+/// What a layer inside a symbol's instance keeps of its own: a button's
+/// label, say, when every other thing about the buttons is to follow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Own {
+    /// A text's characters, with the styles of its stretches.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text: bool,
+    /// Fill and stroke.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paint: bool,
+}
+
+impl Own {
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Default for NodeCommon {
@@ -182,6 +204,7 @@ impl Default for NodeCommon {
             visible: true,
             locked: false,
             symbol: None,
+            own: Own::default(),
             parent: None,
         }
     }

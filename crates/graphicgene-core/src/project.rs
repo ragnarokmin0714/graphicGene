@@ -52,7 +52,10 @@ use crate::error::{CoreError, Result};
 ///   some (v0.11). An older build refuses a 10 rather than set such text at
 ///   another width, draw a brush stroke as a plain line, or edit one
 ///   instance and leave the others behind.
-pub const FORMAT_VERSION: u32 = 10;
+/// - 11: what a layer inside a symbol's instance keeps of its own, written
+///   only when it does (v0.12). An older build refuses an 11 rather than
+///   overwrite it the next time the symbol changes.
+pub const FORMAT_VERSION: u32 = 11;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {

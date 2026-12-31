@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::doc::Document;
 use crate::error::{CoreError, Result};
 use crate::geom::{Affine, BezPath, Size};
-use crate::node::{BlendMode, Effects, Node, NodeId, NodeKind, Stroke};
+use crate::node::{BlendMode, Effects, Node, NodeId, NodeKind, Own, Stroke};
 use crate::paint::Paint;
 use crate::shape::Primitive;
 use crate::text::{TextSpan, TextStyle};
@@ -63,6 +63,11 @@ pub enum Command {
     SetSymbol {
         id: NodeId,
         symbol: Option<u32>,
+    },
+    /// What a layer keeps of its own when its instance follows the others.
+    SetOwn {
+        id: NodeId,
+        own: Own,
     },
     SetVisible {
         id: NodeId,
@@ -212,6 +217,15 @@ impl Command {
                 Ok(Command::SetSymbol {
                     id: *id,
                     symbol: previous,
+                })
+            }
+
+            Command::SetOwn { id, own } => {
+                let node = doc.get_mut(*id)?;
+                let previous = std::mem::replace(&mut node.common.own, *own);
+                Ok(Command::SetOwn {
+                    id: *id,
+                    own: previous,
                 })
             }
 
@@ -417,6 +431,7 @@ impl Command {
             | Command::SetEffects { id, .. }
             | Command::SetClip { id, .. }
             | Command::SetSymbol { id, .. }
+            | Command::SetOwn { id, .. }
             | Command::SetVisible { id, .. }
             | Command::SetLocked { id, .. }
             | Command::Rename { id, .. }

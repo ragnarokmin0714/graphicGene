@@ -80,6 +80,12 @@ export type Properties = {
   count: number;
   /** How many instances the selected symbol has; left out when anything else is selected. */
   instances?: number;
+  /**
+   * Whether the layers, all inside symbols, keep their fill and stroke, or
+   * their text, for themselves; left out for anything else.
+   */
+  ownPaint?: boolean | Mixed;
+  ownText?: boolean | Mixed;
   /** The selection frame's top-left corner, in the frame's own orientation. */
   x: number;
   y: number;
@@ -752,6 +758,11 @@ export class EditorHandle {
   /** Make the selection a symbol, whose copies follow each other's contents; false with nothing selected, or one already. */
   createSymbol(): boolean {
     return this.inner.createSymbol();
+  }
+
+  /** Layers inside symbols keep their text, or their fill and stroke, for themselves — or follow again. */
+  setOwn(what: "text" | "paint", on: boolean): boolean {
+    return this.inner.setOwn(what, on);
   }
 
   /** The selected instances stop following their symbol. */

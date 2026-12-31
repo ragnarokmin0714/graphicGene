@@ -67,7 +67,7 @@ What is next, and the known architectural debt, is in `ROADMAP.md`.
 
 **Verified — the bar for any change:**
 
-- `cargo test --workspace` — 335 tests, including a randomized check that
+- `cargo test --workspace` — 338 tests, including a randomized check that
   incremental redraws equal full redraws pixel for pixel, through a zoomed
   view too
 - `cargo clippy --workspace --all-targets -- -D warnings`
@@ -449,7 +449,8 @@ DOM-rendering Rust framework such as Dioxus, not an immediate-mode toolkit.
   After each command the journal copies what changed inside one instance
   into the others, within the same undo step — a new way to edit needs
   nothing for symbols as long as it is a `Command`. A drag previews in its
-  own instance and the others follow on release.
+  own instance and the others follow on release. What a layer keeps of its
+  own (`NodeCommon::own`: text, fill and stroke) is left out both ways.
 - **Geometry that needs booleans takes two steps** — Pathfinder, Offset path,
   the knife: the core hands out shapes on the page, the page passes them to
   the Pathfinder module, and the core places what comes back.
@@ -487,7 +488,8 @@ refuses a 5 rather than fill an even-odd shape's holes or meet a layer it
 does not know. Versions 6 to 9 (v0.8–v0.10) added blend modes, effects and
 clipping masks; text spans, weights, the user's fonts and text on a path;
 fixed-width text boxes; and several artboards; version 10 (v0.11) tracking,
-brushes and symbols — each documented at `FORMAT_VERSION`.
+brushes and symbols; version 11 (v0.12) what a layer inside an instance
+keeps of its own — each documented at `FORMAT_VERSION`.
 
 - serde_json's `float_roundtrip` feature is load-bearing: without it, parsing
   can be one ulp off, and since autosave re-reads the project on every visit,

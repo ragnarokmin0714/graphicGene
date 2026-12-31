@@ -185,13 +185,24 @@ still owed.
 
 Format 10 covers tracking, brushes and symbols.
 
+## v0.12 — towards components · in progress
+
+Begun on 2027-01-01 with the quota left at Roger's word; the milestone's
+scope is still his to settle.
+
+| Item | What it needs |
+|---|---|
+| ~~Artboards that snap~~ | **Done 2027-01-01.** Drawing, moving and resizing one catch on layers, guides and other artboards. |
+| ~~A copy's own text and colours~~ | **Done 2027-01-01.** `NodeCommon::own`: a layer inside an instance keeps its text, or its fill and stroke, for itself — neither sent to the other instances nor taken from them — and takes theirs back when let go. Layers are matched between instances by name and kind (`symbols::matched`), so adding or reordering some does not mix up who keeps what. Format 11. Left out: keeping a size, a picture or whether a layer shows; variants. |
+| Auto layout | Next in line for Figma's half: a group that lays out its children in a row or a column, in the layout pass. |
+
 ## Later
 
 | Direction | What it needs |
 |---|---|
 | GPU renderer | A second `Renderer` (`vello` or `wgpu`). The incremental scene and damage rects already suit a GPU backend. Pin `wgpu`; it breaks its API most releases. |
 | Raster layers | A `Raster` node kind, pixel buffers, real blend modes and linear compositing (below). Reachable only because colour is linear `f32` in the model. |
-| Components and auto layout | v0.11's symbols are the start: linked groups with contents of their own. Components add overrides — what an instance keeps of its own inside, such as a label's text — which `symbols::follow` would then leave alone, and variants. Auto layout fills in the layout pass that already runs every frame. |
+| Components and auto layout | v0.11's symbols are the start: linked groups with contents of their own. Components add variants, and more an instance can keep of its own than v0.12's text and colours. Auto layout fills in the layout pass that already runs every frame. |
 | Collaboration | A backend and a conflict model chosen then (a tree CRDT, or a server sequencer). The journal gives undo and replay, not merging. |
 
 ## Architectural debt

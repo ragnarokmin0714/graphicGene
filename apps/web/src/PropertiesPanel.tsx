@@ -15,25 +15,26 @@ import {
   Droplet,
   FlipHorizontal2,
   FlipVertical2,
+  Link,
+  Minus,
   MoveHorizontal,
   MoveVertical,
-  Minus,
   Plus,
   RotateCcw,
   Scan,
   SlidersHorizontal,
   Spline,
+  SquareRoundCorner,
   SquareSquare,
   SquaresExclude,
   SquaresIntersect,
   SquaresSubtract,
   SquaresUnite,
-  SquareRoundCorner,
   TextAlignCenter,
   TextAlignEnd,
   TextAlignStart,
-  Unlink,
   UnfoldVertical,
+  Unlink,
   WrapText,
 } from "lucide-react";
 import { memo, useRef, useState } from "react";
@@ -97,6 +98,8 @@ export type ArrangeActions = {
   /** Select every instance of the selected symbol. */
   onSelectInstances: () => void;
   onBreakSymbol: () => void;
+  /** Layers inside a symbol keep their text, or their colours, in this copy alone. */
+  onOwn: (what: "text" | "paint", on: boolean) => void;
   /** A path this far outside each selected shape; inside, when negative. */
   onOffset: (distance: number) => void;
   onOutlineStroke: () => void;
@@ -203,6 +206,7 @@ function Sections({
   onFlip,
   onSelectInstances,
   onBreakSymbol,
+  onOwn,
   onOffset,
   onOutlineStroke,
   onJoin,
@@ -313,6 +317,15 @@ function Sections({
               command="symbol.break"
               onClick={onBreakSymbol}
             />
+          </div>
+        </Section>
+      )}
+
+      {p.ownPaint !== undefined && (
+        <Section title="Only in this copy">
+          <div className="grid grid-cols-2 gap-1.5">
+            <OwnToggle label="Colours" on={p.ownPaint} onSet={(on) => onOwn("paint", on)} />
+            {p.ownText !== undefined && <OwnToggle label="Text" on={p.ownText} onSet={(on) => onOwn("text", on)} />}
           </div>
         </Section>
       )}
@@ -484,6 +497,21 @@ function Sections({
         </PaintSection>
       )}
     </div>
+  );
+}
+
+/** A chip that is on, off, or on for some of the selected layers. */
+function OwnToggle({ label, on, onSet }: { label: string; on: boolean | "mixed"; onSet: (on: boolean) => void }) {
+  return (
+    <Button
+      aria-label={`${label} only in this copy`}
+      aria-pressed={on}
+      className={`${FIELD} aria-pressed:bg-primary/12 aria-pressed:text-primary justify-start gap-1.5 px-2 font-normal`}
+      onClick={() => onSet(on !== true)}
+    >
+      {on === true ? <Unlink className="size-3.5" /> : <Link className="size-3.5 opacity-60" />}
+      {label}
+    </Button>
   );
 }
 

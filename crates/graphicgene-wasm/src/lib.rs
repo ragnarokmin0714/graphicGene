@@ -791,6 +791,18 @@ impl Editor {
         self.session.create_symbol().map_err(to_js)
     }
 
+    /// Whether the selected layers inside symbols keep their "text", or
+    /// their "paint" — fill and stroke — for themselves.
+    #[wasm_bindgen(js_name = setOwn)]
+    pub fn set_own(&mut self, what: &str, on: bool) -> Result<bool, JsError> {
+        let text = match what {
+            "text" => true,
+            "paint" => false,
+            _ => return Err(JsError::new("expected \"text\" or \"paint\"")),
+        };
+        self.session.set_own(text, on).map_err(to_js)
+    }
+
     /// The selected instances stop following their symbol.
     #[wasm_bindgen(js_name = breakSymbolLink)]
     pub fn break_symbol_link(&mut self) -> Result<bool, JsError> {
@@ -2003,6 +2015,12 @@ fn properties_json(p: &Properties) -> Value {
     }
     if let Some(instances) = p.instances {
         out["instances"] = json!(instances);
+    }
+    if let Some(own) = p.own_paint {
+        out["ownPaint"] = shared(own, |on| json!(on));
+    }
+    if let Some(own) = p.own_text {
+        out["ownText"] = shared(own, |on| json!(on));
     }
     if let Some(text) = &p.text {
         out["text"] = json!({

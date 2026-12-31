@@ -14,15 +14,20 @@
 //! of and brings the others of the same symbol in line, as part of the same
 //! undo step. A drag changes only the instance it is in until its release.
 //!
+//! A layer inside an instance can keep its text, or its fill and stroke, for
+//! itself (`NodeCommon::own`): neither goes to the others from there, nor
+//! comes from them. Layers are told to be each other's by name and kind, so
+//! adding or reordering some does not mix up who keeps what.
+//!
 //! There is no list of symbols kept apart from the artwork: a symbol lasts
 //! as long as an instance of it does, and another is placed by copying one.
 
-use crate::clipboard::{instantiate, tree};
+use crate::clipboard::{Tree, instantiate, tree};
 use crate::command::Command;
 use crate::doc::Document;
 use crate::error::Result;
 use crate::layers;
-use crate::node::{NodeId, NodeKind};
+use crate::node::{Node, NodeId, NodeKind, Own};
 
 /// Every instance in the layer tree with its symbol, in paint order.
 pub fn instances(doc: &Document) -> Vec<(NodeId, u32)> {
@@ -122,22 +127,202 @@ pub(crate) fn follow(
 }
 
 /// Whether two groups hold the same: the same layers in the same order,
-/// looking and placed the same inside them.
+/// looking and placed the same inside them, but for what one of them keeps
+/// of its own.
 pub(crate) fn alike(doc: &Document, a: NodeId, b: NodeId) -> Result<bool> {
-    let (a, b) = (tree(doc, a)?, tree(doc, b)?);
+    let (mut a, b) = (tree(doc, a)?, tree(doc, b)?);
+    keep_own(&mut a.children, &b.children);
     Ok(a.node.common.clip == b.node.common.clip
         && a.children.len() == b.children.len()
         && serde_json::to_string(&a.children)? == serde_json::to_string(&b.children)?)
 }
 
-/// The command that gives `to` copies of what is in `from`, for what it had.
+/// Make `from`, layers of one instance, what another holding `to` is to
+/// become: the same, but for what either keeps of its own.
+fn keep_own(from: &mut [Tree], to: &[Tree]) {
+    let kin = matched(
+        &from
+            .iter()
+            .map(|t| kind_and_name(&t.node))
+            .collect::<Vec<_>>(),
+        &to.iter()
+            .map(|t| kind_and_name(&t.node))
+            .collect::<Vec<_>>(),
+    );
+    for (tree, kin) in from.iter_mut().zip(kin) {
+        let Some(kin) = kin.map(|i| &to[i]) else {
+            // A layer the other does not have yet.
+            keep_own(&mut tree.children, &[]);
+            tree.node.common.own = Own::default();
+            continue;
+        };
+        let (mine, theirs) = (tree.node.common.own, kin.node.common.own);
+        let keep = Own {
+            text: mine.text || theirs.text,
+            paint: mine.paint || theirs.paint,
+        };
+        tree.node.common.own = theirs;
+        match (&mut tree.node.kind, &kin.node.kind) {
+            (NodeKind::Text(text), NodeKind::Text(kin)) => {
+                if keep.text {
+                    text.content.clone_from(&kin.content);
+                    text.spans.clone_from(&kin.spans);
+                }
+                if keep.paint {
+                    text.fill.clone_from(&kin.fill);
+                }
+            }
+            (NodeKind::Vector(vector), NodeKind::Vector(kin)) if keep.paint => {
+                vector.fill.clone_from(&kin.fill);
+                vector.stroke = kin.stroke;
+            }
+            _ => {}
+        }
+        keep_own(&mut tree.children, &kin.children);
+    }
+}
+
+type KindAndName<'a> = (std::mem::Discriminant<NodeKind>, &'a str);
+
+fn kind_and_name(node: &Node) -> KindAndName<'_> {
+    (std::mem::discriminant(&node.kind), &node.common.name)
+}
+
+/// For each of one instance's layers, which of another's is the same one:
+/// the first of its kind and name not spoken for, the one in its place
+/// before others — or the one in its place of its kind, if it was renamed.
+fn matched(of: &[KindAndName], among: &[KindAndName]) -> Vec<Option<usize>> {
+    let mut free = vec![true; among.len()];
+    let mut found = vec![None; of.len()];
+    for i in 0..of.len() {
+        if among.get(i) == Some(&of[i]) {
+            free[i] = false;
+            found[i] = Some(i);
+        }
+    }
+    for i in 0..of.len() {
+        if found[i].is_none()
+            && let Some(j) = (0..among.len()).find(|&j| free[j] && among[j] == of[i])
+        {
+            free[j] = false;
+            found[i] = Some(j);
+        }
+    }
+    for i in 0..of.len() {
+        if found[i].is_none() && among.get(i).is_some_and(|a| free[i] && a.0 == of[i].0) {
+            free[i] = false;
+            found[i] = Some(i);
+        }
+    }
+    found
+}
+
+/// The layer of `other`, an instance, that `id` is in `instance`.
+fn counterpart(doc: &Document, instance: NodeId, other: NodeId, id: NodeId) -> Option<NodeId> {
+    let mut chain = Vec::new();
+    let mut cursor = id;
+    while cursor != instance {
+        chain.push(cursor);
+        cursor = doc.get(cursor).ok()?.common.parent?;
+    }
+    let mut at = (instance, other);
+    for id in chain.into_iter().rev() {
+        let (mine, theirs) = (doc.children_of(at.0).ok()?, doc.children_of(at.1).ok()?);
+        let list = |ids: &'_ [NodeId]| -> Option<Vec<KindAndName<'_>>> {
+            ids.iter()
+                .map(|&id| Some(kind_and_name(doc.get(id).ok()?)))
+                .collect()
+        };
+        let kin = matched(&list(mine)?, &list(theirs)?);
+        let index = mine.iter().position(|&m| m == id)?;
+        at = (id, theirs[kin[index]?]);
+    }
+    Some(at.1)
+}
+
+/// What can be kept of its own of `id`, if it is inside an instance.
+pub fn own_of(doc: &Document, id: NodeId) -> Option<Own> {
+    let node = doc.get(id).ok()?;
+    nearest_instance(doc, node.common.parent?)?;
+    matches!(node.kind, NodeKind::Vector(_) | NodeKind::Text(_)).then_some(node.common.own)
+}
+
+/// The commands that make `id` keep `own` for itself. What it no longer
+/// keeps goes back to what the other instances have.
+pub(crate) fn own_commands(doc: &Document, id: NodeId, own: Own) -> Result<Vec<Command>> {
+    let node = doc.get(id)?;
+    let Some(before) = own_of(doc, id).filter(|before| *before != own) else {
+        return Ok(Vec::new());
+    };
+    let mut commands = vec![Command::SetOwn { id, own }];
+    let Some((instance, symbol, _)) = node.common.parent.and_then(|p| nearest_instance(doc, p))
+    else {
+        return Ok(commands);
+    };
+    // The first that does not keep the same of its own speaks for them all.
+    let others: Vec<&Node> = instances(doc)
+        .into_iter()
+        .filter(|&(other, s)| s == symbol && other != instance)
+        .filter_map(|(other, _)| doc.get(counterpart(doc, instance, other, id)?).ok())
+        .collect();
+    if before.text
+        && !own.text
+        && let Some(NodeKind::Text(text)) =
+            others.iter().find(|n| !n.common.own.text).map(|n| &n.kind)
+    {
+        commands.push(Command::SetText {
+            id,
+            content: text.content.clone(),
+            spans: text.spans.clone(),
+        });
+    }
+    if before.paint
+        && !own.paint
+        && let Some(kin) = others.iter().find(|n| !n.common.own.paint)
+    {
+        let (fill, stroke) = match &kin.kind {
+            NodeKind::Vector(v) => (v.fill.clone(), Some(v.stroke)),
+            NodeKind::Text(t) => (t.fill.clone(), None),
+            _ => return Ok(commands),
+        };
+        commands.push(Command::SetFill { id, fill });
+        if let Some(stroke) = stroke {
+            commands.push(Command::SetStroke { id, stroke });
+        }
+    }
+    Ok(commands)
+}
+
+/// The commands that make every layer directly of `id`'s — not of an
+/// instance inside it — keep nothing: for a group about to become a symbol,
+/// or no longer one.
+pub(crate) fn forget_own(doc: &Document, id: NodeId, into: &mut Vec<Command>) -> Result<()> {
+    if !doc.get(id)?.common.own.is_none() {
+        into.push(Command::SetOwn {
+            id,
+            own: Own::default(),
+        });
+    }
+    if matches!(doc.get(id)?.kind, NodeKind::Group(_)) {
+        for &child in doc.children_of(id)? {
+            if symbol_of(doc, child).is_none() {
+                forget_own(doc, child, into)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The command that gives `to` copies of what is in `from`, for what it had,
+/// but for what either keeps of its own.
 fn copy_contents(doc: &mut Document, from: NodeId, to: NodeId) -> Result<Command> {
     let mut commands: Vec<Command> = doc
         .children_of(to)?
         .iter()
         .map(|&id| Command::Detach { id })
         .collect();
-    let source = tree(doc, from)?;
+    let mut source = tree(doc, from)?;
+    keep_own(&mut source.children, &tree(doc, to)?.children);
     if doc.get(to)?.common.clip != source.node.common.clip {
         commands.push(Command::SetClip {
             id: to,
@@ -170,7 +355,7 @@ fn contents_changed(doc: &Document, command: &Command, into: &mut Vec<NodeId>) {
         // Whether a group clips is about what is in it.
         Command::SetClip { id, .. } => into.push(*id),
         // Not a change to look at, and one `follow` makes itself.
-        Command::SetSymbol { .. } => {}
+        Command::SetSymbol { .. } | Command::SetOwn { .. } => {}
         _ => {
             if let Some(parent) = command
                 .target()

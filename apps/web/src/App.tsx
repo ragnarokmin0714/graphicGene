@@ -255,6 +255,7 @@ export function App() {
       },
       onSelectInstances: () => run((editor) => editor.selectInstances()),
       onBreakSymbol: () => run((editor) => editor.breakSymbolLink()),
+      onOwn: (what, on) => run((editor) => editor.setOwn(what, on)),
       onFlip: (axis) => run((editor) => editor.flip(axis)),
       onOffset: (distance) => {
         void offsetSelection(run, distance)
