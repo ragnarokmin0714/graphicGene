@@ -2,15 +2,17 @@
 //! artboard; a press on one picks it, and dragging moves it, with the
 //! artwork that lies wholly on it — Illustrator's "move artwork with
 //! artboard", on by default there too. A press on a handle of the one
-//! picked resizes it, leaving the artwork where it is. Picked, an artboard is the current
-//! one (`Session::current_artboard`): what the panel's artboard fields set
-//! and a one-artboard export draws.
+//! picked resizes it, leaving the artwork where it is. All three snap as
+//! drags of layers do. Picked, an artboard is the current one
+//! (`Session::current_artboard`): what the panel's artboard fields set and
+//! a one-artboard export draws.
 
 use crate::command::Command;
 use crate::error::Result;
 use crate::geom::{Affine, Point, Rect, Size, Vec2};
 use crate::gesture::Modifiers;
 use crate::node::{Node, NodeId, NodeKind};
+use crate::snap::{Guide, Snapper};
 
 use super::{Grab, Session, Tool};
 
@@ -28,6 +30,8 @@ pub(super) enum ArtboardDrag {
     /// were.
     Move {
         start: Point,
+        /// Where the artboard was.
+        was: Rect,
         moving: Vec<(NodeId, Affine)>,
     },
     /// From on a handle, at unit coordinates `(u, v)` of the artboard as it
@@ -40,6 +44,33 @@ pub(super) enum ArtboardDrag {
         /// How far the press was from the handle itself.
         off: Vec2,
     },
+}
+
+/// What an artboard drag snaps to, gathered when it starts, and what it has
+/// caught on.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ArtboardSnap {
+    snapper: Option<Snapper>,
+    pub(super) guides: [Option<Guide>; 2],
+}
+
+impl ArtboardSnap {
+    /// The shift that brings `b` onto a line, on the axes asked for.
+    fn catch(&mut self, b: Rect, axes: (bool, bool), tolerance: f64) -> Vec2 {
+        self.guides = [None; 2];
+        let Some(snapper) = &self.snapper else {
+            return Vec2::ZERO;
+        };
+        let mut snapped = snapper.snap_box(b, tolerance);
+        if !axes.0 {
+            (snapped.offset.x, snapped.guides[0]) = (0.0, None);
+        }
+        if !axes.1 {
+            (snapped.offset.y, snapped.guides[1]) = (0.0, None);
+        }
+        self.guides = snapped.guides;
+        snapped.offset
+    }
 }
 
 /// `was` with the handle at `(u, v)` brought to `to`: whole units, never
@@ -169,7 +200,7 @@ impl Session {
                 v,
                 off: point - handle,
             });
-            return Ok(());
+            return self.gather_artboard_snap(&[id]);
         }
         // The topmost artboard under the press: the last in order.
         let picked = self
@@ -179,10 +210,9 @@ impl Session {
             .rev()
             .find(|b| b.rect.contains(point));
         let Some(board) = picked else {
-            self.artboard_drag = Some(ArtboardDrag::Draw {
-                start: point,
-                now: point,
-            });
+            self.gather_artboard_snap(&[])?;
+            let start = point + self.catch_artboard(point, Rect::ZERO, (true, true), false);
+            self.artboard_drag = Some(ArtboardDrag::Draw { start, now: start });
             return Ok(());
         };
         self.selection.set([board.id]);
@@ -202,24 +232,57 @@ impl Session {
                 moving.push((id, node.common.transform));
             }
         }
+        let ids: Vec<NodeId> = moving.iter().map(|&(id, _)| id).collect();
         self.artboard_drag = Some(ArtboardDrag::Move {
             start: point,
+            was: board.rect,
             moving,
         });
+        self.gather_artboard_snap(&ids)
+    }
+
+    /// Gather what an artboard drag that moves `moving` can snap to.
+    fn gather_artboard_snap(&mut self, moving: &[NodeId]) -> Result<()> {
+        self.artboard_snap = ArtboardSnap {
+            snapper: match self.snap_to() {
+                Some(to) => Some(Snapper::new(&self.document, moving, to)?),
+                None => None,
+            },
+            guides: [None; 2],
+        };
         Ok(())
     }
 
+    /// The shift that snaps `b`, moved by `by`, unless `held_off`.
+    fn catch_artboard(&mut self, by: Point, b: Rect, axes: (bool, bool), held_off: bool) -> Vec2 {
+        if held_off || self.snap_held_off {
+            self.artboard_snap.guides = [None; 2];
+            return Vec2::ZERO;
+        }
+        let tolerance = self.snap_tolerance;
+        self.artboard_snap.catch(b + by.to_vec2(), axes, tolerance)
+    }
+
     pub(super) fn artboard_move(&mut self, point: Point, modifiers: Modifiers) -> Result<()> {
-        match &mut self.artboard_drag {
+        match self.artboard_drag.clone() {
             Some(ArtboardDrag::Resize { id, was, u, v, off }) => {
-                let rect = resized(*was, *u, *v, point - *off, modifiers);
-                let id = *id;
-                self.place_artboard(id, rect)?;
+                let to = point - off;
+                // A corner kept in proportion goes where the proportions
+                // say; a side's handle moves on one axis.
+                let free = (u != 0.5, v != 0.5);
+                let kept = modifiers.shift && free == (true, true);
+                let to = to + self.catch_artboard(to, Rect::ZERO, free, kept);
+                self.place_artboard(id, resized(was, u, v, to, modifiers))?;
             }
-            Some(ArtboardDrag::Draw { now, .. }) => *now = point,
-            Some(ArtboardDrag::Move { start, moving }) => {
-                let shift = Affine::translate(point - *start);
-                for (id, original) in moving.clone() {
+            Some(ArtboardDrag::Draw { start, .. }) => {
+                let now = point + self.catch_artboard(point, Rect::ZERO, (true, true), false);
+                self.artboard_drag = Some(ArtboardDrag::Draw { start, now });
+            }
+            Some(ArtboardDrag::Move { start, was, moving }) => {
+                let by = point - start;
+                let by = by + self.catch_artboard(by.to_point(), was, (true, true), false);
+                let shift = Affine::translate(by);
+                for (id, original) in moving {
                     self.document.get_mut(id)?.common.transform = shift * original;
                 }
             }
@@ -231,6 +294,7 @@ impl Session {
     /// The press ended: a new artboard drawn, or the one picked moved — one
     /// undo step either way. A click on empty canvas picks nothing.
     pub(super) fn artboard_release(&mut self) -> Result<()> {
+        self.artboard_snap = ArtboardSnap::default();
         match self.artboard_drag.take() {
             Some(ArtboardDrag::Draw { start, now }) => {
                 let rect = Rect::from_points(start, now);
@@ -300,6 +364,7 @@ impl Session {
 
     /// Put an artboard drag back as it was.
     pub(super) fn artboard_cancel(&mut self) -> Result<()> {
+        self.artboard_snap = ArtboardSnap::default();
         match self.artboard_drag.take() {
             Some(ArtboardDrag::Move { moving, .. }) => {
                 for (id, original) in moving {

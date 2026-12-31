@@ -230,6 +230,8 @@ pub struct Session {
     active_artboard: Option<NodeId>,
     /// The artboard tool's press in progress.
     artboard_drag: Option<artboard::ArtboardDrag>,
+    /// What that drag snaps to and has caught on.
+    artboard_snap: artboard::ArtboardSnap,
     /// The knife's press in progress.
     knife: Option<paths::KnifeStroke>,
     /// The knife's last stroke, until what it cuts is worked out; see
@@ -1685,7 +1687,10 @@ impl Session {
             knife: self.knife_line(),
             locked: self.selection_locked()?,
             gesture: self.gesture.as_ref().map(Gesture::label),
-            guides: self.gesture.as_ref().map_or([None; 2], Gesture::guides),
+            guides: self
+                .gesture
+                .as_ref()
+                .map_or(self.artboard_snap.guides, Gesture::guides),
             pen: None,
             path: None,
             text: None,

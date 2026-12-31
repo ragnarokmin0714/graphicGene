@@ -288,3 +288,42 @@ fn artboards_are_added_beside_the_rest_and_put_in_order() {
     let layer = square(&mut session, Rect::new(0.0, 0.0, 5.0, 5.0));
     assert!(!session.select_artboard(layer).unwrap());
 }
+
+/// Drawing, moving and resizing an artboard catch on layers and on other
+/// artboards, and show the line they caught on.
+#[test]
+fn artboard_drags_snap() {
+    let mut session = Session::new();
+    square(&mut session, Rect::new(900.0, 100.0, 1000.0, 250.0));
+    let board = session.document().artboards()[0].id;
+    session.select_artboard(board).unwrap();
+    let none = Modifiers::default();
+    // The right edge, three short of the layer's left one.
+    grab(&mut session, 1.0, 0.5, (800.0, 300.0), (897.0, 300.0), none);
+    assert_eq!(rects(&session), [[0.0, 0.0, 900.0, 600.0]]);
+    let [x, y] = session.overlay().unwrap().guides;
+    assert!(x.is_some() && y.is_none(), "one axis: {x:?} {y:?}");
+    session.pointer_up().unwrap();
+    assert_eq!(session.overlay().unwrap().guides, [None; 2]);
+    // Ctrl holds it off; Shift on a corner keeps the proportions instead.
+    let ctrl = Modifiers { ctrl: true, ..none };
+    grab(&mut session, 1.0, 0.5, (900.0, 300.0), (997.0, 300.0), ctrl);
+    session.pointer_up().unwrap();
+    assert_eq!(rects(&session)[0][2], 997.0);
+    session.undo().unwrap();
+    session.undo().unwrap();
+    let shift = Modifiers {
+        shift: true,
+        ..none
+    };
+    grab(
+        &mut session,
+        1.0,
+        1.0,
+        (800.0, 600.0),
+        (897.0, 600.0),
+        shift,
+    );
+    session.pointer_up().unwrap();
+    assert_eq!(rects(&session)[0][2], 897.0);
+}
