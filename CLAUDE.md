@@ -74,6 +74,13 @@ What is next, and the known architectural debt, is in `ROADMAP.md`.
   clipboard, the desktop app's storage through a stand-in for its Rust
   commands, both keymaps and keys typed with Zhuyin on, and that the
   canvas equals a full redraw of the same document at the same view
+- `pnpm browser` — the production build in Chromium (`ENGINE=firefox` for
+  Firefox), through Playwright: typing, drags, the input method, the
+  clipboard, files in and out, layout. About ten seconds; `SHOTS=<folder>`
+  keeps screenshots, to be looked at whenever the chrome changes. The browsers
+  come from `pnpm --filter @graphicgene/web exec playwright install
+  --only-shell chromium firefox`. WebKit needs system libraries this box
+  lacks
 - for `apps/desktop`, in its own directory: `cargo fmt -- --check`,
   `cargo clippy --all-targets -- -D warnings`, `cargo test`. These need the
   system webview's development libraries (below); the Desktop workflow runs
@@ -85,14 +92,14 @@ Performance rules.
 **Browser-checked 2026-09-25** by Roger on the deployed Pages build: shapes
 appear, undo/redo and their disabled states are right, save -> reload -> load
 restores the document, edges are crisp, and the console is clean apart from a
-missing favicon (since fixed). This box has no browser engine, so anything
-changed after that date is verified headlessly only until he looks again — in
-particular the theme switch, the redesigned chrome, all canvas interaction
-(tools, handles, marquee, pen, path editing, shortcuts, zoom and pan), the
-properties panel and colour picker, the layer panel's operations, the
-clipboard, and autosave / restore / file open / downloads. The React side of all that is exercised by `pnpm ui` (jsdom, the
-real wasm core, fake-indexeddb), which is the closest this box and CI get to
-a browser — but it cannot judge layout, feel or looks.
+missing favicon (since fixed). Everything after that is checked in Chromium
+and Firefox by `pnpm browser` since 2026-12-31. Its first run found what jsdom
+could not: align buttons cut off by the panel's edge, labels running into
+their values, the tool dock covering the panels in a narrow window, a quick
+right-click picking a menu item by its own release, and a black frame at
+every step of a window resize. What it cannot judge is feel, a real input
+method's candidate window, and the desktop app's window on Windows: those
+are Roger's.
 
 ## Commands
 
@@ -102,6 +109,7 @@ pnpm dev          # build wasm, then Vite dev server
 pnpm build        # production build of the web app
 pnpm smoke        # wasm boundary end-to-end, no browser needed
 pnpm ui           # the React app in jsdom against the real core
+pnpm browser      # the production build in a real browser engine
 pnpm bench        # per-frame costs; compare before and after perf work
 pnpm desktop      # the desktop app, in a window, against the Vite dev server
 pnpm build:desktop  # the desktop app's installer for this system
@@ -519,7 +527,7 @@ graphicgene/
     │   │   ├── platform.ts      # browser or desktop: where files go
     │   │   └── styles.css       # Tailwind theme + density tokens
     │   └── scripts/             # smoke.mjs (wasm boundary), ui.mjs (React in jsdom),
-    │                            # bench.mjs (per-frame costs)
+    │                            # browser.mjs (real engines), bench.mjs (per-frame costs)
     └── desktop/
         └── src-tauri/           # the Tauri shell: its own Cargo workspace,
                                  # excluded from the root one (it needs the
@@ -653,9 +661,9 @@ Supply chain is the one real security surface here, so keep the dependency
 count low — it is the reason core takes five crates and not fourteen. The
 Fontsource packages the web app takes are font files and metadata, no code.
 
-The one deliberate exception is dev-only: `jsdom` and `fake-indexeddb` (about
-30 packages) run `pnpm ui`, the only check of the React layer in CI. None of
-it ships. Revisit if a lighter DOM ever covers what `ui.mjs` needs.
+The deliberate exceptions are dev-only: `jsdom` and `fake-indexeddb` (about
+30 packages) run `pnpm ui`, and `playwright` (two) runs `pnpm browser`. None
+of it ships. Revisit if a lighter DOM ever covers what `ui.mjs` needs.
 
 The desktop app adds Tauri: `tauri` and `tauri-plugin-dialog` in its own
 Cargo workspace — about 430 crates in its lockfile, against the core's
@@ -691,7 +699,7 @@ Pages deploys from `main` — so pushing an old tag is safe. `v0.1.0` is
 ## Deployment
 
 - GitHub Actions: fmt, clippy, tests -> `wasm-pack build --release` -> smoke
-  -> ui -> pnpm build -> GitHub Pages.
+  -> ui -> pnpm build -> browser (Chromium, Firefox) -> GitHub Pages.
 - The Desktop workflow (`desktop.yml`) builds the installers on Windows,
   macOS and Linux — on tags, and on pushes to `main` that touch
   `apps/desktop`. The installers are not code-signed, so SmartScreen and

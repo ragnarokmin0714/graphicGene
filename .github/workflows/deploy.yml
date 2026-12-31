@@ -57,8 +57,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:wasm
-      # No browser engine in CI, so these stand in for the app working: the
-      # wasm boundary end to end, then the React app driven in jsdom.
+      # The wasm boundary end to end, then the React app driven in jsdom,
+      # which compares every canvas with a full redraw.
       - run: pnpm --filter @graphicgene/web smoke
       - run: pnpm --filter @graphicgene/web ui
       - name: Build web app
@@ -66,6 +66,13 @@ jobs:
         run: pnpm --filter @graphicgene/web build
         env:
           GG_BASE: /${{ github.event.repository.name }}/
+      # The build that ships, in real engines: focus, pointer capture, input
+      # methods, layout and downloads, which jsdom does not have.
+      - run: pnpm --filter @graphicgene/web exec playwright install --with-deps --only-shell chromium firefox
+      - run: pnpm --filter @graphicgene/web browser
+      - run: pnpm --filter @graphicgene/web browser
+        env:
+          ENGINE: firefox
       - uses: actions/upload-pages-artifact@v5
         with:
           path: apps/web/dist

@@ -6,9 +6,9 @@
  * see: the overlay, the layer panel, the status bar, the canvas pixels,
  * downloads and IndexedDB.
  *
- * Neither this box nor CI has a browser engine; this is what stands in for
- * one. It cannot see real layout and CSS, pointer capture, focus, IME, or
- * how anything actually looks. Those still need a person with a browser.
+ * It cannot see real layout and CSS, pointer capture, focus, IME, or how
+ * anything looks: `browser.mjs` checks those in real engines. What this has
+ * over them is the core's own full redraw to compare the canvas with.
  *
  * Run with: pnpm --filter @graphicgene/web ui   (after pnpm build:wasm)
  */

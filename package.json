@@ -12,6 +12,7 @@
     "lint": "cargo clippy --workspace --all-targets -- -D warnings",
     "smoke": "pnpm build:wasm && pnpm --filter @graphicgene/web smoke",
     "ui": "pnpm build:wasm && pnpm --filter @graphicgene/web ui",
+    "browser": "pnpm build && pnpm --filter @graphicgene/web browser",
     "bench": "pnpm build:wasm && pnpm --filter @graphicgene/web bench"
   },
   "pnpm": {
