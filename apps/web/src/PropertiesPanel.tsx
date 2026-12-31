@@ -10,9 +10,11 @@ import {
   AlignStartVertical,
   AlignVerticalDistributeCenter,
   AlignVerticalSpaceAround,
+  Ban,
   Blend,
   Bold,
   ChevronDown,
+  Columns3,
   Component,
   Droplet,
   FlipHorizontal2,
@@ -23,6 +25,7 @@ import {
   MoveVertical,
   Plus,
   RotateCcw,
+  Rows3,
   Scan,
   SlidersHorizontal,
   Spline,
@@ -63,6 +66,8 @@ import type {
   PropertyChange,
   Rgba,
   Shadow,
+  Stack,
+  StackAlign,
   StrokeCap,
   StrokeJoin,
   TextAlign,
@@ -100,6 +105,8 @@ export type ArrangeActions = {
   /** Select every instance of the selected symbol. */
   onSelectInstances: () => void;
   onBreakSymbol: () => void;
+  /** Lay the selected groups or layers out in a row or a column, or stop. */
+  onStack: (how: "row" | "column" | "auto" | "none") => void;
   /** Layers inside a symbol keep their text, or their colours, in this copy alone. */
   onOwn: (what: "text" | "paint", on: boolean) => void;
   /** A path this far outside each selected shape; inside, when negative. */
@@ -209,6 +216,7 @@ function Sections({
   onSelectInstances,
   onBreakSymbol,
   onOwn,
+  onStack,
   onOffset,
   onOutlineStroke,
   onJoin,
@@ -320,6 +328,37 @@ function Sections({
           </div>
         </div>
       </Section>
+
+      {(p.stack !== undefined || p.count > 1) && (
+        <Section title="Auto layout">
+          <div className="flex items-center gap-1.5">
+            <Segmented
+              label="Auto layout"
+              options={STACKS}
+              value={p.stack === "mixed" ? "mixed" : (p.stack?.axis ?? "none")}
+              onSet={onStack}
+            />
+            {p.stack && p.stack !== "mixed" && (
+              <Segmented
+                label="Across it"
+                options={STACK_ALIGNS[p.stack.axis]}
+                value={p.stack.align}
+                onSet={(stackAlign) => onSet({ stackAlign })}
+              />
+            )}
+          </div>
+          {p.stack && p.stack !== "mixed" && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <NumberField
+                name="Spacing"
+                label="Gap"
+                value={p.stack.gap}
+                {...field((stackGap: number) => ({ stackGap }))}
+              />
+            </div>
+          )}
+        </Section>
+      )}
 
       {p.instances !== undefined && (
         <Section title="Symbol">
@@ -517,6 +556,25 @@ function Sections({
     </div>
   );
 }
+
+const STACKS: { value: "none" | "row" | "column"; label: string; icon: React.ReactNode }[] = [
+  { value: "none", label: "No auto layout", icon: <Ban /> },
+  { value: "row", label: "Row", icon: <Columns3 /> },
+  { value: "column", label: "Column", icon: <Rows3 /> },
+];
+
+const STACK_ALIGNS: Record<Stack["axis"], { value: StackAlign; label: string; icon: React.ReactNode }[]> = {
+  row: [
+    { value: "start", label: "Tops in line", icon: <AlignStartHorizontal /> },
+    { value: "center", label: "Middles in line", icon: <AlignCenterHorizontal /> },
+    { value: "end", label: "Bottoms in line", icon: <AlignEndHorizontal /> },
+  ],
+  column: [
+    { value: "start", label: "Left edges in line", icon: <AlignStartVertical /> },
+    { value: "center", label: "Centres in line", icon: <AlignCenterVertical /> },
+    { value: "end", label: "Right edges in line", icon: <AlignEndVertical /> },
+  ],
+};
 
 /** A chip that is on, off, or on for some of the selected layers. */
 function OwnToggle({ label, on, onSet }: { label: string; on: boolean | "mixed"; onSet: (on: boolean) => void }) {

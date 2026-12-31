@@ -7,8 +7,9 @@
 use serde::{Deserialize, Serialize};
 use slotmap::new_key_type;
 
+use crate::align::Distribute;
 use crate::color::LinearRgba;
-use crate::geom::{Affine, BezPath, Bounds, Shape};
+use crate::geom::{Affine, BezPath, Bounds, Point, Shape};
 use crate::image::ImageNode;
 use crate::paint::Paint;
 use crate::shape::Primitive;
@@ -349,6 +350,31 @@ pub struct VectorNode {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GroupNode {
     pub children: Vec<NodeId>,
+    /// Keeps the children in a row or a column (see `stacks.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack: Option<Stack>,
+}
+
+/// How a group lays its children out.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Stack {
+    pub axis: Distribute,
+    /// Between each child and the next, in the group's units; negative
+    /// overlaps them.
+    pub gap: f64,
+    pub align: StackAlign,
+    /// Where the first child starts, in the group's own space.
+    pub origin: Point,
+}
+
+/// Where a stack's children sit across it, against the broadest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum StackAlign {
+    /// Top of a row, left of a column.
+    #[default]
+    Start,
+    Center,
+    End,
 }
 
 /// The kinds of node a document can hold.

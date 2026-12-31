@@ -18,14 +18,15 @@ use crate::color::LinearRgba;
 use crate::command::{Command, Journal};
 use crate::doc::Document;
 use crate::error::Result;
-use crate::geom::{Affine, Vec2};
+use crate::geom::{Affine, Point, Vec2};
 use crate::gesture::Frame;
 use crate::node::{
-    BlendMode, Brush, Dash, Effects, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stroke,
-    VectorNode,
+    BlendMode, Brush, Dash, Effects, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stack,
+    StackAlign, Stroke, VectorNode,
 };
 use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
 use crate::shape::{MAX_SIDES, MIN_SIDES, Primitive};
+use crate::stacks;
 use crate::symbols;
 use crate::text::{SpanChange, TextAlign, TextNode, TextSpan, TextStyle};
 
@@ -117,6 +118,9 @@ pub struct Properties {
     /// down; `None` with fewer than two.
     pub gap_x: Option<Shared<f64>>,
     pub gap_y: Option<Shared<f64>>,
+    /// How the selected groups lay their layers out, if they do; `None`
+    /// when anything but groups is selected.
+    pub stack: Option<Shared<Option<Stack>>>,
 }
 
 /// With more layers than this selected, their gaps are not looked at but
@@ -171,6 +175,9 @@ pub enum Property {
     /// The space between each of several layers and the next, across or
     /// down; the first stays where it is.
     Gap(Distribute, f64),
+    /// The gap of the stacks there are, and where across them layers sit.
+    StackGap(f64),
+    StackAlign(StackAlign),
     Width(f64),
     Height(f64),
     /// Degrees, counter-clockwise.
@@ -335,6 +342,18 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         align: Shared::of(texts.iter().map(|t| t.style.align)).expect("some text"),
         width: Shared::of(texts.iter().map(|t| t.width)).expect("some text"),
     });
+    let groups: Option<Vec<Option<Stack>>> = ids
+        .iter()
+        .map(|&id| {
+            let node = doc.get(id).ok()?;
+            (matches!(node.kind, NodeKind::Group(_)) && !node.common.clip).then(|| {
+                stacks::stack_of(doc, id).map(|&stack| Stack {
+                    origin: Point::ZERO,
+                    ..stack
+                })
+            })
+        })
+        .collect();
     let [gap_x, gap_y] = shared_gaps(doc, ids)?;
     let own: Option<Vec<_>> = ids
         .iter()
@@ -380,6 +399,8 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         },
         gap_x,
         gap_y,
+        // Where each starts is its own.
+        stack: groups.and_then(|stacks| Shared::of(stacks.into_iter())),
         own_paint: own
             .as_ref()
             .and_then(|own| Shared::of(own.iter().map(|(_, own)| own.paint))),
@@ -418,7 +439,10 @@ struct Snapshot {
 /// What an edit can change beyond the transform and opacity.
 #[derive(Debug, Clone)]
 enum Look {
-    Group,
+    Other,
+    Group {
+        stack: Option<Stack>,
+    },
     Vector {
         fill: Option<Paint>,
         stroke: Option<Stroke>,
@@ -437,7 +461,8 @@ impl Look {
     fn of(node: &Node) -> Self {
         match &node.kind {
             // A picture has nothing to set but what every layer has.
-            NodeKind::Group(_) | NodeKind::Image(_) | NodeKind::Artboard(_) => Look::Group,
+            NodeKind::Image(_) | NodeKind::Artboard(_) => Look::Other,
+            NodeKind::Group(group) => Look::Group { stack: group.stack },
             NodeKind::Vector(v) => Look::Vector {
                 fill: v.fill.clone(),
                 stroke: v.stroke,
@@ -509,6 +534,10 @@ impl PropertyEdit {
                 commands.push(Command::SetEffects { id, effects });
             }
             match (&node.kind, &snapshot.kind) {
+                (NodeKind::Group(group), Look::Group { stack }) if group.stack != *stack => {
+                    let stack = group.stack;
+                    commands.push(Command::SetStack { id, stack });
+                }
                 (
                     NodeKind::Vector(v),
                     Look::Vector {
@@ -588,6 +617,7 @@ impl PropertyEdit {
             node.common.blend_mode = snapshot.blend_mode;
             node.common.effects = snapshot.effects;
             match (&mut node.kind, &snapshot.kind) {
+                (NodeKind::Group(group), Look::Group { stack }) => group.stack = *stack,
                 (
                     NodeKind::Vector(v),
                     Look::Vector {
@@ -641,6 +671,23 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
             if gap.is_finite() {
                 for (id, offset) in align::gap_moves(doc, ids, axis, gap)? {
                     move_nodes(doc, &[id], Affine::translate(offset))?;
+                }
+            }
+        }
+        Property::StackGap(gap) if !gap.is_finite() => {}
+        Property::StackGap(_) | Property::StackAlign(_) => {
+            for &id in ids {
+                if stacks::stack_of(doc, id).is_none() {
+                    continue;
+                }
+                if let NodeKind::Group(group) = &mut doc.get_mut(id)?.kind
+                    && let Some(stack) = &mut group.stack
+                {
+                    match *property {
+                        Property::StackGap(gap) => stack.gap = gap,
+                        Property::StackAlign(align) => stack.align = align,
+                        _ => {}
+                    }
                 }
             }
         }

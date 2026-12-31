@@ -992,7 +992,46 @@ const GROUPS = {
     await e.press("Break symbol link");
     e.check((await symbolRows()) === 2, "a broken link leaves two");
     const saved = await e.doc();
-    e.check(saved.version === 11, "saved as version 11");
+    e.check(saved.version === 12, "saved as version 12");
+  },
+
+  async stack(e) {
+    // Three shapes, uneven, made a row.
+    await e.key("r");
+    await e.drag([100, 100], [140, 140]);
+    await e.key("r");
+    await e.drag([170, 110], [230, 130]);
+    await e.key("r");
+    await e.drag([300, 90], [320, 150]);
+    await e.key(`${MOD}+a`, "Shift+A");
+    e.check((await e.button("Row").getAttribute("aria-pressed")) === "true", "Shift+A lays them out as they lie: a row");
+    e.check((await e.value("Spacing")) === "50", `about as far apart (${await e.value("Spacing")})`);
+    await e.set("Spacing", 10);
+    e.check((await e.value("Width")) === "140", `10 apart, 140 wide in all (${await e.value("Width")})`);
+    await e.press("Middles in line");
+    e.check((await e.pixel(120, 95))[0] === 255 && (await e.pixel(120, 105))[0] < 255, "the first centred on the tallest");
+    await e.shot("row");
+    // Wider by its handle's field: the others make room.
+    await e.page.locator('aside[aria-label="Layers"] li').nth(1).click();
+    await e.set("Width", 80);
+    e.check((await e.pixel(195, 120))[0] < 255 && (await e.pixel(185, 120))[0] === 255, "a wider layer moves the next along");
+    // Dragged past the second: it takes its place.
+    const first = await e.pixel(120, 120);
+    await e.drag([120, 120], [230, 125], {
+      during: async () => {
+        await e.frames();
+        await e.shot("dragging");
+      },
+    });
+    e.check(!like(await e.pixel(120, 120), first) && like(await e.pixel(200, 120), first), "dragged past the next, it changes places");
+    await e.shot("reordered");
+    await e.key(`${MOD}+z`);
+    e.check(like(await e.pixel(120, 120), first), "and one undo puts it back");
+    await e.page.locator('aside[aria-label="Layers"] li').first().click();
+    await e.press("Column");
+    e.check((await e.value("Width")) === "80" && (await e.value("Height")) === "140", "turned into a column");
+    await e.press("No auto layout");
+    e.check((await e.field("Spacing").count()) === 0, "let go");
   },
 
   async brush(e) {

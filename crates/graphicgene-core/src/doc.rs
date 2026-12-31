@@ -351,6 +351,13 @@ impl Document {
         self.nodes.values().any(|node| node.common.symbol.is_some())
     }
 
+    /// Whether any group, in the tree or not, lays its children out.
+    pub fn has_stacks(&self) -> bool {
+        self.nodes
+            .values()
+            .any(|node| matches!(&node.kind, NodeKind::Group(group) if group.stack.is_some()))
+    }
+
     /// A number no symbol here has had, counting those undone.
     pub fn new_symbol(&self) -> u32 {
         self.nodes
@@ -527,17 +534,26 @@ impl Document {
     /// Bounds of a subtree in document space. A clipping mask's are its
     /// shape's: nothing shows outside it.
     pub fn world_bounds(&self, id: NodeId) -> Result<Bounds> {
+        self.bounds_at(id, self.world_transform(id)?)
+    }
+
+    /// The same in the space of the group it is in.
+    pub fn bounds_in_parent(&self, id: NodeId) -> Result<Bounds> {
+        self.bounds_at(id, self.get(id)?.common.transform)
+    }
+
+    /// The same where `transform` takes the node's own space.
+    fn bounds_at(&self, id: NodeId, transform: Affine) -> Result<Bounds> {
         if let Some(clip) = self.clip_child(id) {
-            return self.world_bounds(clip);
+            return self.bounds_at(clip, transform * self.get(clip)?.common.transform);
         }
-        let transform = self.world_transform(id)?;
-        let node = self.get(id)?;
-        let mut bounds = match node.local_bounds() {
+        let mut bounds = match self.get(id)?.local_bounds() {
             Some(b) => transform.transform_rect_bbox(b),
             None => empty_bounds(),
         };
-        for child in self.children_of(id)? {
-            bounds = union(bounds, self.world_bounds(*child)?);
+        for &child in self.children_of(id)? {
+            let child_at = transform * self.get(child)?.common.transform;
+            bounds = union(bounds, self.bounds_at(child, child_at)?);
         }
         Ok(bounds)
     }

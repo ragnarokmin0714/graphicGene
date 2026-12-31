@@ -255,6 +255,7 @@ export function App() {
       },
       onSelectInstances: () => run((editor) => editor.selectInstances()),
       onBreakSymbol: () => run((editor) => editor.breakSymbolLink()),
+      onStack: (how) => run((editor) => editor.setStack(how)),
       onOwn: (what, on) => run((editor) => editor.setOwn(what, on)),
       onFlip: (axis) => run((editor) => editor.flip(axis)),
       onOffset: (distance) => {
@@ -728,6 +729,8 @@ export function App() {
       { id: "path.join", key: "j", mod: true, shift: true, keymap: "default", run: arrangeActions.onJoin },
       { id: "arrange.flipHorizontal", key: "h", shift: true, run: () => arrangeActions.onFlip("horizontal") },
       { id: "arrange.flipVertical", key: "v", shift: true, run: () => arrangeActions.onFlip("vertical") },
+      // Figma's.
+      { id: "arrange.stack", key: "a", shift: true, run: () => arrangeActions.onStack("auto") },
       // Illustrator's New Symbol.
       { id: "symbol.create", key: "f8", run: layerActions.createSymbol },
       { id: "text.outlines", key: "o", mod: true, shift: true, run: layerActions.outlineText },

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::doc::Document;
 use crate::error::{CoreError, Result};
 use crate::geom::{Affine, BezPath, Size};
-use crate::node::{BlendMode, Effects, Node, NodeId, NodeKind, Own, Stroke};
+use crate::node::{BlendMode, Effects, Node, NodeId, NodeKind, Own, Stack, Stroke};
 use crate::paint::Paint;
 use crate::shape::Primitive;
 use crate::text::{TextSpan, TextStyle};
@@ -63,6 +63,11 @@ pub enum Command {
     SetSymbol {
         id: NodeId,
         symbol: Option<u32>,
+    },
+    /// Lay a group's children out in a row or a column, or stop.
+    SetStack {
+        id: NodeId,
+        stack: Option<Stack>,
     },
     /// What a layer keeps of its own when its instance follows the others.
     SetOwn {
@@ -217,6 +222,17 @@ impl Command {
                 Ok(Command::SetSymbol {
                     id: *id,
                     symbol: previous,
+                })
+            }
+
+            Command::SetStack { id, stack } => {
+                let NodeKind::Group(group) = &mut doc.get_mut(*id)?.kind else {
+                    return Err(CoreError::NotAGroup(*id));
+                };
+                let previous = std::mem::replace(&mut group.stack, *stack);
+                Ok(Command::SetStack {
+                    id: *id,
+                    stack: previous,
                 })
             }
 
@@ -432,6 +448,7 @@ impl Command {
             | Command::SetClip { id, .. }
             | Command::SetSymbol { id, .. }
             | Command::SetOwn { id, .. }
+            | Command::SetStack { id, .. }
             | Command::SetVisible { id, .. }
             | Command::SetLocked { id, .. }
             | Command::Rename { id, .. }
@@ -500,6 +517,15 @@ impl Journal {
         self.undo.push(inverse);
         self.ops += 1;
         Ok(true)
+    }
+
+    /// Make the last two steps one.
+    pub(crate) fn join_last(&mut self) {
+        if self.undo.len() >= 2
+            && let (Some(last), Some(before)) = (self.undo.pop(), self.undo.pop())
+        {
+            self.undo.push(Command::Batch(vec![last, before]));
+        }
     }
 
     pub fn can_undo(&self) -> bool {

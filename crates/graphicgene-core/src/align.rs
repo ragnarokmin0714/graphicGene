@@ -7,6 +7,8 @@
 //!
 //! A group and something inside it, both selected, move as the group.
 
+use serde::{Deserialize, Serialize};
+
 use crate::command::Command;
 use crate::doc::Document;
 use crate::error::Result;
@@ -32,7 +34,7 @@ pub enum Align {
 }
 
 /// Which way to space the selection out evenly.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Distribute {
     Horizontal,
     Vertical,

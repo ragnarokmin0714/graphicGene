@@ -31,7 +31,9 @@ use graphicgene_core::geom::{Affine, BezPath, Ellipse, Point, Rect, Shape, Size,
 use graphicgene_core::gesture::{GradientEnd, Modifiers, ShapeKind, TransformKind};
 use graphicgene_core::guides::GuideAxis;
 use graphicgene_core::layers::{Arrange, Drop};
-use graphicgene_core::node::{BlendMode, Brush, LineCap, LineJoin, Node, NodeId, Shadow, Stroke};
+use graphicgene_core::node::{
+    BlendMode, Brush, LineCap, LineJoin, Node, NodeId, Shadow, StackAlign, Stroke,
+};
 use graphicgene_core::paint::{GradientKind, Paint};
 use graphicgene_core::path_edit::PressOutcome;
 use graphicgene_core::properties::{FillKind, Properties, Property, Shared};
@@ -789,6 +791,21 @@ impl Editor {
     #[wasm_bindgen(js_name = createSymbol)]
     pub fn create_symbol(&mut self) -> Result<bool, JsError> {
         self.session.create_symbol().map_err(to_js)
+    }
+
+    /// Lay the selection out in a "row" or a "column", or whichever it looks
+    /// like with "auto" — the groups selected, else the layers in a new one
+    /// — or let its layers lie where they are with "none".
+    #[wasm_bindgen(js_name = setStack)]
+    pub fn set_stack(&mut self, how: &str) -> Result<bool, JsError> {
+        match how {
+            "row" => self.session.stack_selection(Some(Distribute::Horizontal)),
+            "column" => self.session.stack_selection(Some(Distribute::Vertical)),
+            "auto" => self.session.stack_selection(None),
+            "none" => self.session.unstack_selection(),
+            _ => return Err(JsError::new("expected row, column, auto or none")),
+        }
+        .map_err(to_js)
     }
 
     /// Whether the selected layers inside symbols keep their "text", or
@@ -2020,6 +2037,23 @@ fn properties_json(p: &Properties) -> Value {
         out["gapX"] = shared(x, |gap| json!(gap));
         out["gapY"] = shared(y, |gap| json!(gap));
     }
+    if let Some(stack) = p.stack {
+        out["stack"] = shared(stack, |stack| match stack {
+            None => Value::Null,
+            Some(stack) => json!({
+                "axis": match stack.axis {
+                    Distribute::Horizontal => "row",
+                    Distribute::Vertical => "column",
+                },
+                "gap": stack.gap,
+                "align": match stack.align {
+                    StackAlign::Start => "start",
+                    StackAlign::Center => "center",
+                    StackAlign::End => "end",
+                },
+            }),
+        });
+    }
     if let Some(own) = p.own_paint {
         out["ownPaint"] = shared(own, |on| json!(on));
     }
@@ -2064,6 +2098,13 @@ fn parse_property(change: &str) -> Result<Property, JsError> {
     Ok(match key.as_str() {
         "x" => Property::X(number()?),
         "y" => Property::Y(number()?),
+        "stackGap" => Property::StackGap(number()?),
+        "stackAlign" => Property::StackAlign(match value.as_str() {
+            Some("start") => StackAlign::Start,
+            Some("center") => StackAlign::Center,
+            Some("end") => StackAlign::End,
+            _ => return Err(invalid("expected start, center or end")),
+        }),
         "gapX" => Property::Gap(Distribute::Horizontal, number()?),
         "gapY" => Property::Gap(Distribute::Vertical, number()?),
         "width" => Property::Width(number()?),

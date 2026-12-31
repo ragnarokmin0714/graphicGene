@@ -1663,7 +1663,7 @@ try {
 
   const project = await downloadProject();
   check(
-    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 11,
+    downloads.at(-1).filename === "graphicgene-project.json" && JSON.parse(project).version === 12,
     "the project downloads as versioned JSON",
   );
 
@@ -1820,7 +1820,7 @@ try {
     "saving suggests the project file's name",
   );
   check(
-    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 11,
+    saved.args instanceof Uint8Array && JSON.parse(decoder.decode(saved.args)).version === 12,
     "and sends the project as raw bytes",
   );
   check(status().includes("Saved graphicgene-project.json"), `the status bar says where it went (${status()})`);

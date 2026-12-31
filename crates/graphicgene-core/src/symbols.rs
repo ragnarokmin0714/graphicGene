@@ -26,8 +26,9 @@ use crate::clipboard::{Tree, instantiate, tree};
 use crate::command::Command;
 use crate::doc::Document;
 use crate::error::Result;
+use crate::geom::Affine;
 use crate::layers;
-use crate::node::{Node, NodeId, NodeKind, Own};
+use crate::node::{Node, NodeId, NodeKind, Own, Stack};
 
 /// Every instance in the layer tree with its symbol, in paint order.
 pub fn instances(doc: &Document) -> Vec<(NodeId, u32)> {
@@ -131,15 +132,30 @@ pub(crate) fn follow(
 /// of its own.
 pub(crate) fn alike(doc: &Document, a: NodeId, b: NodeId) -> Result<bool> {
     let (mut a, b) = (tree(doc, a)?, tree(doc, b)?);
-    keep_own(&mut a.children, &b.children);
+    keep_own(&mut a, &b);
     Ok(a.node.common.clip == b.node.common.clip
+        && stack(&a.node) == stack(&b.node)
         && a.children.len() == b.children.len()
         && serde_json::to_string(&a.children)? == serde_json::to_string(&b.children)?)
 }
 
-/// Make `from`, layers of one instance, what another holding `to` is to
-/// become: the same, but for what either keeps of its own.
-fn keep_own(from: &mut [Tree], to: &[Tree]) {
+/// How a group lays its children out.
+fn stack(node: &Node) -> Option<Stack> {
+    match &node.kind {
+        NodeKind::Group(group) => group.stack,
+        _ => None,
+    }
+}
+
+/// Make what is in `from`, one instance, what another, `to`, is to become:
+/// the same, but for what either keeps of its own — and for the places of
+/// layers in a stack, which each instance works out from its own sizes.
+fn keep_own(from: &mut Tree, to: &Tree) {
+    let placed = stack(&from.node).is_some() && !from.node.common.clip;
+    keep_own_among(&mut from.children, &to.children, placed);
+}
+
+fn keep_own_among(from: &mut [Tree], to: &[Tree], placed: bool) {
     let kin = matched(
         &from
             .iter()
@@ -152,10 +168,15 @@ fn keep_own(from: &mut [Tree], to: &[Tree]) {
     for (tree, kin) in from.iter_mut().zip(kin) {
         let Some(kin) = kin.map(|i| &to[i]) else {
             // A layer the other does not have yet.
-            keep_own(&mut tree.children, &[]);
+            keep_own_among(&mut tree.children, &[], false);
             tree.node.common.own = Own::default();
             continue;
         };
+        if placed {
+            let [a, b, c, d, ..] = tree.node.common.transform.as_coeffs();
+            let [.., x, y] = kin.node.common.transform.as_coeffs();
+            tree.node.common.transform = Affine::new([a, b, c, d, x, y]);
+        }
         let (mine, theirs) = (tree.node.common.own, kin.node.common.own);
         let keep = Own {
             text: mine.text || theirs.text,
@@ -178,7 +199,7 @@ fn keep_own(from: &mut [Tree], to: &[Tree]) {
             }
             _ => {}
         }
-        keep_own(&mut tree.children, &kin.children);
+        keep_own(tree, kin);
     }
 }
 
@@ -322,7 +343,14 @@ fn copy_contents(doc: &mut Document, from: NodeId, to: NodeId) -> Result<Command
         .map(|&id| Command::Detach { id })
         .collect();
     let mut source = tree(doc, from)?;
-    keep_own(&mut source.children, &tree(doc, to)?.children);
+    let had = tree(doc, to)?;
+    keep_own(&mut source, &had);
+    if stack(&source.node) != stack(&had.node) {
+        commands.push(Command::SetStack {
+            id: to,
+            stack: stack(&source.node),
+        });
+    }
     if doc.get(to)?.common.clip != source.node.common.clip {
         commands.push(Command::SetClip {
             id: to,
@@ -352,8 +380,8 @@ fn contents_changed(doc: &Document, command: &Command, into: &mut Vec<NodeId>) {
             }
         }
         Command::InsertNode { parent, .. } | Command::Attach { parent, .. } => into.push(*parent),
-        // Whether a group clips is about what is in it.
-        Command::SetClip { id, .. } => into.push(*id),
+        // Whether a group clips or lays out is about what is in it.
+        Command::SetClip { id, .. } | Command::SetStack { id, .. } => into.push(*id),
         // Not a change to look at, and one `follow` makes itself.
         Command::SetSymbol { .. } | Command::SetOwn { .. } => {}
         _ => {

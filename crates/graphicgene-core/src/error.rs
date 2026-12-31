@@ -14,6 +14,9 @@ pub enum CoreError {
     #[error("node {0:?} is not a vector path")]
     NotAVector(crate::node::NodeId),
 
+    #[error("node {0:?} is not a group")]
+    NotAGroup(crate::node::NodeId),
+
     #[error("node {0:?} is not text")]
     NotText(crate::node::NodeId),
 

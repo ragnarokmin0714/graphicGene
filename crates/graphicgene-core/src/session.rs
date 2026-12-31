@@ -50,6 +50,7 @@ use crate::project::Project;
 use crate::properties::{self, Properties, Property, PropertyEdit};
 use crate::selection::Selection;
 use crate::snap::{Guide, SnapTo};
+use crate::stacks;
 
 pub use image::Picture;
 pub use paths::{Flip, KnifeCut, OffsetPart};
@@ -457,6 +458,108 @@ impl Session {
         if layout::run(&mut self.document, &self.fonts, &mut self.fonts_seen)? {
             self.glyphs_version += 1;
         }
+        // A drag has the layers where the pointer puts them until its end.
+        let pending = self.document.pending_changes();
+        if self.gesture.is_none()
+            && (pending.structure || pending.everything || !pending.nodes.is_empty())
+        {
+            stacks::arrange(&mut self.document)?;
+        }
+        Ok(())
+    }
+
+    /// Lay the selection out in a row or a column: the group or groups
+    /// selected, else the layers, in a new one. `None` is whichever they
+    /// look like. One undo step; false when nothing changes.
+    pub fn stack_selection(&mut self, axis: Option<Distribute>) -> Result<bool> {
+        self.end_interaction()?;
+        self.layout()?;
+        if self.selection.is_empty() || self.selection_locked()? {
+            return Ok(false);
+        }
+        let mut groups = self.stackable();
+        let grouped = groups.is_empty();
+        if grouped {
+            let group = self.document.insert_detached(Node::group("Stack"));
+            let Some(command) = layers::group_command(&self.document, self.selection.ids(), group)?
+            else {
+                return Ok(false);
+            };
+            self.execute(command)?;
+            self.selection.set([group]);
+            groups = vec![group];
+        }
+        let mut commands = Vec::new();
+        for id in groups {
+            let axis = match axis {
+                Some(axis) => axis,
+                None => {
+                    let boxes = self
+                        .document
+                        .children_of(id)?
+                        .iter()
+                        .map(|&child| self.document.bounds_in_parent(child))
+                        .collect::<Result<Vec<_>>>()?;
+                    stacks::natural_axis(boxes.into_iter())
+                }
+            };
+            commands.extend(stacks::stack_commands(&self.document, id, axis)?);
+        }
+        let changed = self.execute_all(commands)?;
+        if grouped && changed {
+            self.journal.join_last();
+        }
+        Ok(changed || grouped)
+    }
+
+    /// The selected stacks let their layers lie where they are. One undo
+    /// step; false without one.
+    pub fn unstack_selection(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        let commands = self
+            .stackable()
+            .into_iter()
+            .filter(|&id| stacks::stack_of(&self.document, id).is_some())
+            .map(|id| Command::SetStack { id, stack: None })
+            .collect();
+        self.execute_all(commands)
+    }
+
+    /// The selection, if it is all groups that can be stacks.
+    fn stackable(&self) -> Vec<NodeId> {
+        let ids = self.selection.ids();
+        let able = ids.iter().all(|&id| {
+            self.document
+                .get(id)
+                .is_ok_and(|n| matches!(n.kind, NodeKind::Group(_)) && !n.common.clip)
+        });
+        if able { ids.to_vec() } else { Vec::new() }
+    }
+
+    /// After a drag: the layers of the stacks it moved something in, in the
+    /// order they now lie, as part of the same step.
+    fn reorder_stacks(&mut self, ops_before: u64) -> Result<()> {
+        if self.journal.ops() == ops_before || !self.document.has_stacks() {
+            return Ok(());
+        }
+        let mut commands = Vec::new();
+        let mut seen = Vec::new();
+        for &id in self.selection.ids() {
+            let Some(parent) = self.document.get(id)?.common.parent else {
+                continue;
+            };
+            if let Some(stack) = stacks::stack_of(&self.document, parent)
+                && !seen.contains(&parent)
+            {
+                seen.push(parent);
+                commands.extend(stacks::order_commands(&self.document, parent, stack.axis)?);
+            }
+        }
+        if !commands.is_empty() {
+            self.journal
+                .execute(&mut self.document, Command::Batch(commands))?;
+            self.journal.join_last();
+        }
         Ok(())
     }
 
@@ -525,7 +628,8 @@ impl Session {
 
     // ---- Selection ---------------------------------------------------------------
 
-    /// A click with the select tool.
+    /// A click with the select tool. It picks what is top-level there; but a
+    /// layer picked already, inside a group, stays picked, to be dragged.
     pub fn select_at(
         &mut self,
         point: Point,
@@ -533,6 +637,15 @@ impl Session {
         tolerance: f64,
     ) -> Result<SelectOutcome> {
         self.cancel_property()?;
+        if !additive {
+            let mut cursor = hit::hit_test_deep(&self.document, point, tolerance)?;
+            while let Some(id) = cursor {
+                if self.selection.contains(id) {
+                    return Ok(SelectOutcome::Drag);
+                }
+                cursor = self.document.get(id)?.common.parent;
+            }
+        }
         let hit = hit::hit_test(&self.document, point, tolerance)?;
         Ok(match (hit, self.selection.click(hit, additive)) {
             (_, true) => SelectOutcome::Drag,
@@ -642,6 +755,11 @@ impl Session {
             return edit.nudge(&mut self.document, &mut self.journal, offset);
         }
         if self.selection.is_empty() || self.selection_locked()? {
+            return Ok(false);
+        }
+        // Their stack would only put them back.
+        let placed = |&id: &NodeId| stacks::in_stack(&self.document, id);
+        if self.selection.ids().iter().all(placed) {
             return Ok(false);
         }
         let command = gesture::world_delta_command(
@@ -780,12 +898,15 @@ impl Session {
             return Ok(None);
         };
         let repeat = gesture.repeatable();
+        let ops = self.journal.ops();
         if let Some(duplicate) = self.duplicating.take() {
             self.end_duplicate_drag(gesture, duplicate)?;
+            self.reorder_stacks(ops)?;
             return Ok(None);
         }
         let created = gesture.commit(&mut self.document, &mut self.journal, &mut self.selection)?;
         self.drop_replaced();
+        self.reorder_stacks(ops)?;
         if let Some(repeat) = repeat {
             self.last_transform = Some(LastTransform {
                 repeat,

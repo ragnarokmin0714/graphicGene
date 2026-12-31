@@ -55,7 +55,9 @@ use crate::error::{CoreError, Result};
 /// - 11: what a layer inside a symbol's instance keeps of its own, written
 ///   only when it does (v0.12). An older build refuses an 11 rather than
 ///   overwrite it the next time the symbol changes.
-pub const FORMAT_VERSION: u32 = 11;
+/// - 12: groups that lay their children out, written only when they do
+///   (v0.12). An older build refuses a 12 rather than let them drift apart.
+pub const FORMAT_VERSION: u32 = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {

@@ -85,6 +85,8 @@ export type Properties = {
    * their text, for themselves; left out for anything else.
    */
   ownPaint?: boolean | Mixed;
+  /** How the selected groups lay their layers out, `null` if they do not; left out for anything but groups. */
+  stack?: Stack | null | Mixed;
   /** The space between each of several layers and the next, across and down; left out with fewer than two. */
   gapX?: number | Mixed;
   gapY?: number | Mixed;
@@ -137,6 +139,11 @@ export type Properties = {
   };
 };
 
+/** A group that keeps its layers in a row or a column. */
+export type Stack = { axis: "row" | "column"; gap: number; align: StackAlign };
+/** Across it: top, middle or bottom of a row; left, centre or right of a column. */
+export type StackAlign = "start" | "center" | "end";
+
 /** The nib a stroke is drawn with, and how wide it is at the line's ends. */
 export type Brush = {
   /** The nib's short side over its long one: 1 is round. */
@@ -155,6 +162,9 @@ export type PropertyChange =
   /** Puts several layers this far apart, the first staying. */
   | { gapX: number }
   | { gapY: number }
+  /** Of the stacks there are. */
+  | { stackGap: number }
+  | { stackAlign: StackAlign }
   | { width: number }
   | { height: number }
   | { rotation: number }
@@ -764,6 +774,11 @@ export class EditorHandle {
   /** Make the selection a symbol, whose copies follow each other's contents; false with nothing selected, or one already. */
   createSymbol(): boolean {
     return this.inner.createSymbol();
+  }
+
+  /** Lay the selected groups — or layers, in a new group — out in a row or a column, or stop. */
+  setStack(how: "row" | "column" | "auto" | "none"): boolean {
+    return this.inner.setStack(how);
   }
 
   /** Layers inside symbols keep their text, or their fill and stroke, for themselves — or follow again. */

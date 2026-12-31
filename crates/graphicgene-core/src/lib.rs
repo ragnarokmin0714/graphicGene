@@ -38,6 +38,7 @@ pub mod selection;
 pub mod session;
 pub mod shape;
 pub mod snap;
+pub mod stacks;
 pub mod stroke;
 pub mod svg;
 pub mod symbols;
