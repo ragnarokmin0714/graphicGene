@@ -162,6 +162,11 @@ pub struct NodeCommon {
     pub effects: Effects,
     pub visible: bool,
     pub locked: bool,
+    /// The symbol a group is an instance of, by number: its contents follow
+    /// those of the others (see `symbols.rs`). Ignored on anything but a
+    /// group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<u32>,
     pub parent: Option<NodeId>,
 }
 
@@ -176,6 +181,7 @@ impl Default for NodeCommon {
             effects: Effects::default(),
             visible: true,
             locked: false,
+            symbol: None,
             parent: None,
         }
     }

@@ -346,6 +346,20 @@ impl Document {
         self.structure_version += 1;
     }
 
+    /// Whether any node, in the tree or not, is an instance of a symbol.
+    pub fn has_symbols(&self) -> bool {
+        self.nodes.values().any(|node| node.common.symbol.is_some())
+    }
+
+    /// A number no symbol here has had, counting those undone.
+    pub fn new_symbol(&self) -> u32 {
+        self.nodes
+            .values()
+            .filter_map(|node| node.common.symbol)
+            .max()
+            .map_or(1, |last| last.wrapping_add(1).max(1))
+    }
+
     pub fn contains(&self, id: NodeId) -> bool {
         self.nodes.contains_key(id)
     }

@@ -107,6 +107,8 @@ pub struct LayerRow {
     pub mask: bool,
     /// The shape a clipping mask clips to.
     pub clips: bool,
+    /// An instance of a symbol.
+    pub symbol: bool,
 }
 
 /// Changes whenever the layer rows may have changed; see
@@ -321,7 +323,17 @@ impl Session {
     /// Apply a command as one undo step.
     pub fn execute(&mut self, command: Command) -> Result<()> {
         self.cancel_property()?;
-        self.journal.execute(&mut self.document, command)
+        self.journal.execute(&mut self.document, command)?;
+        self.drop_replaced();
+        Ok(())
+    }
+
+    /// Unselect what an edit took out of the tree: picked layers of one
+    /// symbol's instances, when a change to another replaced them.
+    fn drop_replaced(&mut self) {
+        if self.document.has_symbols() {
+            self.selection.retain_attached(&self.document);
+        }
     }
 
     /// Undo. While the pen is drawing, this removes the last anchor instead:
@@ -498,6 +510,7 @@ impl Session {
                     .common
                     .parent
                     .is_some_and(|p| self.document.clip_child(p) == Some(id)),
+                symbol: crate::symbols::symbol_of(&self.document, id).is_some(),
             });
         }
         Ok(rows)
@@ -745,6 +758,7 @@ impl Session {
             return Ok(None);
         }
         let created = gesture.commit(&mut self.document, &mut self.journal, &mut self.selection)?;
+        self.drop_replaced();
         if let Some(repeat) = repeat {
             self.last_transform = Some(LastTransform {
                 repeat,
@@ -1104,7 +1118,11 @@ impl Session {
             return Ok(true);
         }
         match self.property_edit.take() {
-            Some(edit) => edit.commit(&mut self.document, &mut self.journal),
+            Some(edit) => {
+                let changed = edit.commit(&mut self.document, &mut self.journal)?;
+                self.drop_replaced();
+                Ok(changed)
+            }
             None => Ok(false),
         }
     }
@@ -1286,6 +1304,68 @@ impl Session {
         self.execute(command)?;
         self.selection.set([group]);
         Ok(true)
+    }
+
+    /// Make the selection a symbol, whose copies follow each other's
+    /// contents (see `symbols.rs`): one group as it is, anything else in a
+    /// new group. One undo step; false with nothing selected, or when it is
+    /// one already.
+    pub fn create_symbol(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        let symbol = Some(self.document.new_symbol());
+        if let [id] = *self.selection.ids()
+            && matches!(self.document.get(id)?.kind, NodeKind::Group(_))
+        {
+            if crate::symbols::symbol_of(&self.document, id).is_some() {
+                return Ok(false);
+            }
+            self.execute(Command::SetSymbol { id, symbol })?;
+            return Ok(true);
+        }
+        let mut group = Node::group("Symbol");
+        group.common.symbol = symbol;
+        let group = self.document.insert_detached(group);
+        let Some(command) = layers::group_command(&self.document, self.selection.ids(), group)?
+        else {
+            return Ok(false);
+        };
+        self.execute(command)?;
+        self.selection.set([group]);
+        Ok(true)
+    }
+
+    /// The selected instances stop following their symbol. One undo step;
+    /// false without one.
+    pub fn break_symbol_link(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        let commands = self
+            .selected_instances()
+            .map(|(id, _)| Command::SetSymbol { id, symbol: None })
+            .collect();
+        self.execute_all(commands)
+    }
+
+    /// Select every instance of the selected instances' symbols.
+    pub fn select_instances(&mut self) -> Result<bool> {
+        self.end_interaction()?;
+        let symbols: Vec<u32> = self.selected_instances().map(|(_, s)| s).collect();
+        let ids: Vec<NodeId> = crate::symbols::instances(&self.document)
+            .into_iter()
+            .filter(|(_, s)| symbols.contains(s))
+            .map(|(id, _)| id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(false);
+        }
+        self.selection.set(ids);
+        Ok(true)
+    }
+
+    fn selected_instances(&self) -> impl Iterator<Item = (NodeId, u32)> + '_ {
+        self.selection
+            .ids()
+            .iter()
+            .filter_map(|&id| Some((id, crate::symbols::symbol_of(&self.document, id)?)))
     }
 
     /// The selected shapes Pathfinder would combine, back to front, on the

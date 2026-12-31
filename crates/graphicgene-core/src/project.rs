@@ -47,9 +47,10 @@ use crate::error::{CoreError, Result};
 ///   number of them, each placed and sized (v0.10). A file from before is
 ///   read with its one page as "Artboard 1"; an older build refuses a 9
 ///   rather than lose every artboard but one.
-/// - 10: a text's tracking, written only when it has some (v0.11). An older
-///   build refuses a 10 rather than set such text at another width and drop
-///   the tracking on saving.
+/// - 10: a text's tracking, and symbols — groups numbered as instances of
+///   one — each written only when there is some (v0.11). An older build
+///   refuses a 10 rather than set such text at another width, or edit one
+///   instance and leave the others behind.
 pub const FORMAT_VERSION: u32 = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

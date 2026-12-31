@@ -926,6 +926,52 @@ const GROUPS = {
     await e.shot("outlined");
   },
 
+  async symbols(e) {
+    const symbolRows = () => e.page.locator('aside[aria-label="Layers"] li .lucide-component').count();
+    const blue = await (async () => {
+      await e.key("r");
+      await e.drag([100, 100], [160, 160]);
+      return e.pixel(130, 130);
+    })();
+    await e.key("F8");
+    e.check((await e.status()).includes("Made a symbol"), `F8 makes the selection a symbol (${await e.status()})`);
+    e.check((await symbolRows()) === 1, "its row says so");
+    // Copies by Alt-drag and by the clipboard.
+    await e.drag([130, 130], [330, 130], { before: () => e.page.keyboard.down("Alt") });
+    await e.page.keyboard.up("Alt");
+    await e.key(`${MOD}+c`, `${MOD}+v`);
+    await e.page.waitForTimeout(100);
+    await e.set("X", 100);
+    await e.set("Y", 300);
+    e.check((await symbolRows()) === 3, `copies are symbols too (${await symbolRows()})`);
+    e.check(like(await e.pixel(130, 330), blue) && like(await e.pixel(330, 130), blue), "drawn where they were put");
+    await e.shot("copies");
+    // Into one of them, and move its rectangle's right edge: all follow.
+    await e.key("a");
+    await e.click(130, 330);
+    await e.key("v");
+    await e.page.getByRole("textbox", { name: /^Fill/ }).first().fill("#ff0000");
+    await e.page.keyboard.press("Enter");
+    await e.frames();
+    const seen = [await e.pixel(130, 130), await e.pixel(330, 130), await e.pixel(130, 330)];
+    e.check(seen.every((c) => like(c, [255, 0, 0])), `a colour changed inside one shows in all (${seen.join(" | ")})`);
+    await e.shot("followed");
+    await e.key(`${MOD}+z`);
+    const back = [await e.pixel(130, 130), await e.pixel(330, 130), await e.pixel(130, 330)];
+    e.check(back.every((c) => like(c, blue)), "and one undo takes it back everywhere");
+    await e.key("Escape", "v");
+    await e.click(130, 130);
+    e.check(await e.page.getByText("3 linked").isVisible(), "the panel counts the linked ones");
+    await e.press("Select all instances");
+    e.check((await e.status()).includes("3 selected"), "and selects them all");
+    await e.key("Escape");
+    await e.click(330, 130);
+    await e.press("Break symbol link");
+    e.check((await symbolRows()) === 2, "a broken link leaves two");
+    const saved = await e.doc();
+    e.check(saved.version === 10, "saved as version 10");
+  },
+
   async shortcuts(e) {
     await e.page.getByRole("button", { name: /^Preferences/ }).click();
     await e.menuItem("Edit shortcuts").click();

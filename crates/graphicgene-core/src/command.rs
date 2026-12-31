@@ -59,6 +59,11 @@ pub enum Command {
         id: NodeId,
         clip: bool,
     },
+    /// Make a group an instance of a symbol, or an ordinary group again.
+    SetSymbol {
+        id: NodeId,
+        symbol: Option<u32>,
+    },
     SetVisible {
         id: NodeId,
         visible: bool,
@@ -198,6 +203,15 @@ impl Command {
                 Ok(Command::SetClip {
                     id: *id,
                     clip: previous,
+                })
+            }
+
+            Command::SetSymbol { id, symbol } => {
+                let node = doc.get_mut(*id)?;
+                let previous = std::mem::replace(&mut node.common.symbol, *symbol);
+                Ok(Command::SetSymbol {
+                    id: *id,
+                    symbol: previous,
                 })
             }
 
@@ -402,6 +416,7 @@ impl Command {
             | Command::SetBlendMode { id, .. }
             | Command::SetEffects { id, .. }
             | Command::SetClip { id, .. }
+            | Command::SetSymbol { id, .. }
             | Command::SetVisible { id, .. }
             | Command::SetLocked { id, .. }
             | Command::Rename { id, .. }
@@ -437,6 +452,15 @@ impl Journal {
 
     pub fn execute(&mut self, doc: &mut Document, command: Command) -> Result<()> {
         let inverse = command.apply(doc)?;
+        // The other instances of any symbol it changed, in the same step.
+        let inverse = match crate::symbols::follow(doc, &command, &inverse) {
+            Ok(None) => inverse,
+            Ok(Some(followed)) => Command::Batch(vec![followed, inverse]),
+            Err(e) => {
+                inverse.apply(doc)?;
+                return Err(e);
+            }
+        };
         self.undo.push(inverse);
         self.redo.clear();
         self.ops += 1;

@@ -628,6 +628,7 @@ impl Editor {
                     "opacity": row.opacity,
                     "mask": row.mask,
                     "clips": row.clips,
+                    "symbol": row.symbol,
                     "kind": match row.kind {
                         LayerKind::Group => "group",
                         LayerKind::Vector => "vector",
@@ -781,6 +782,25 @@ impl Editor {
         self.session
             .place_combined(how, path_data(d)?)
             .map_err(to_js)
+    }
+
+    /// Make the selection a symbol, whose copies follow each other's
+    /// contents. False with nothing selected, or an instance already.
+    #[wasm_bindgen(js_name = createSymbol)]
+    pub fn create_symbol(&mut self) -> Result<bool, JsError> {
+        self.session.create_symbol().map_err(to_js)
+    }
+
+    /// The selected instances stop following their symbol.
+    #[wasm_bindgen(js_name = breakSymbolLink)]
+    pub fn break_symbol_link(&mut self) -> Result<bool, JsError> {
+        self.session.break_symbol_link().map_err(to_js)
+    }
+
+    /// Select every instance of the selected instances' symbols.
+    #[wasm_bindgen(js_name = selectInstances)]
+    pub fn select_instances(&mut self) -> Result<bool, JsError> {
+        self.session.select_instances().map_err(to_js)
     }
 
     /// Flip the selection about its middle: "horizontal", left to right, or
@@ -1971,6 +1991,9 @@ fn properties_json(p: &Properties) -> Value {
     }
     if let Some(inner) = p.star_inner {
         out["starInner"] = shared(inner, |n| json!(n));
+    }
+    if let Some(instances) = p.instances {
+        out["instances"] = json!(instances);
     }
     if let Some(text) = &p.text {
         out["text"] = json!({

@@ -32,6 +32,8 @@ export type LayerRow = {
   mask: boolean;
   /** The shape a clipping mask clips to. */
   clips: boolean;
+  /** An instance of a symbol: a group whose copies follow each other's contents. */
+  symbol: boolean;
 };
 
 /** How Pathfinder combines shapes: all they cover, the back one cut by the rest, their overlap, or all but it. */
@@ -76,6 +78,8 @@ export type Mixed = "mixed";
  */
 export type Properties = {
   count: number;
+  /** How many instances the selected symbol has; left out when anything else is selected. */
+  instances?: number;
   /** The selection frame's top-left corner, in the frame's own orientation. */
   x: number;
   y: number;
@@ -727,6 +731,21 @@ export class EditorHandle {
   /** Replace the selected shapes with what the Pathfinder module made of them: one undo step. */
   placeCombined(how: Combine, d: string): boolean {
     return this.inner.placeCombined(how, d);
+  }
+
+  /** Make the selection a symbol, whose copies follow each other's contents; false with nothing selected, or one already. */
+  createSymbol(): boolean {
+    return this.inner.createSymbol();
+  }
+
+  /** The selected instances stop following their symbol. */
+  breakSymbolLink(): boolean {
+    return this.inner.breakSymbolLink();
+  }
+
+  /** Select every instance of the selected symbols. */
+  selectInstances(): boolean {
+    return this.inner.selectInstances();
   }
 
   /** Flip the selection about its middle: left to right, or top to bottom. */

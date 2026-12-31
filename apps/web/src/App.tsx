@@ -154,6 +154,12 @@ export function App() {
         }
       },
       releaseMask: () => run((editor) => editor.releaseClippingMask()),
+      createSymbol: () => {
+        const made = run((editor) => editor.createSymbol());
+        if (made === false) setNotice("Select layers that are not a symbol yet");
+        if (made) setNotice("Made a symbol: copy it, and a change inside any copy shows in all of them");
+      },
+      breakSymbol: () => run((editor) => editor.breakSymbolLink()),
       textOnPath: () => {
         if (run((editor) => editor.putTextOnPath()) === false) {
           setNotice("Select one text and one path to put it on");
@@ -247,6 +253,8 @@ export function App() {
           })
           .catch(() => setNotice("Pathfinder could not be loaded"));
       },
+      onSelectInstances: () => run((editor) => editor.selectInstances()),
+      onBreakSymbol: () => run((editor) => editor.breakSymbolLink()),
       onFlip: (axis) => run((editor) => editor.flip(axis)),
       onOffset: (distance) => {
         void offsetSelection(run, distance)
@@ -718,6 +726,8 @@ export function App() {
       { id: "path.join", key: "j", mod: true, shift: true, keymap: "default", run: arrangeActions.onJoin },
       { id: "arrange.flipHorizontal", key: "h", shift: true, run: () => arrangeActions.onFlip("horizontal") },
       { id: "arrange.flipVertical", key: "v", shift: true, run: () => arrangeActions.onFlip("vertical") },
+      // Illustrator's New Symbol.
+      { id: "symbol.create", key: "f8", run: layerActions.createSymbol },
       { id: "text.outlines", key: "o", mod: true, shift: true, run: layerActions.outlineText },
       { id: "arrange.group", key: "g", mod: true, run: layerActions.group },
       { id: "arrange.ungroup", key: "g", mod: true, shift: true, run: layerActions.ungroup },
@@ -758,6 +768,7 @@ export function App() {
       ...arrows,
       // No keys of their own, as in Illustrator: the shortcuts page can give them some.
       ...(["polygon", "star"] as const).map((shape) => ({ id: `tool.${shape}`, run: () => changeTool(shape) })),
+      { id: "symbol.break", run: layerActions.breakSymbol },
       { id: "path.outlineStroke", run: arrangeActions.onOutlineStroke },
       ...(["unite", "minusFront", "intersect", "exclude"] as const).map((how) => ({
         id: `path.${how}`,

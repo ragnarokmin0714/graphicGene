@@ -11,6 +11,7 @@ import {
   Blend,
   Bold,
   ChevronDown,
+  Component,
   Droplet,
   FlipHorizontal2,
   FlipVertical2,
@@ -31,6 +32,7 @@ import {
   TextAlignCenter,
   TextAlignEnd,
   TextAlignStart,
+  Unlink,
   UnfoldVertical,
   WrapText,
 } from "lucide-react";
@@ -83,6 +85,9 @@ export type ArrangeActions = {
   onCombine: (how: Combine) => void;
   onDistribute: (axis: Axis) => void;
   onFlip: (axis: Axis) => void;
+  /** Select every instance of the selected symbol. */
+  onSelectInstances: () => void;
+  onBreakSymbol: () => void;
   /** A path this far outside each selected shape; inside, when negative. */
   onOffset: (distance: number) => void;
   onOutlineStroke: () => void;
@@ -187,6 +192,8 @@ function Sections({
   onDistribute,
   onCombine,
   onFlip,
+  onSelectInstances,
+  onBreakSymbol,
   onOffset,
   onOutlineStroke,
   onJoin,
@@ -282,6 +289,24 @@ function Sections({
           </div>
         </div>
       </Section>
+
+      {p.instances !== undefined && (
+        <Section title="Symbol">
+          <div className="flex items-center gap-1 [&_svg]:size-3.5!">
+            <span className="text-muted-foreground flex-1 truncate">
+              {p.instances === 1 ? "The only one" : `${p.instances} linked`}
+            </span>
+            <IconButton size="icon-xs" label="Select all instances" icon={<Component />} onClick={onSelectInstances} />
+            <IconButton
+              size="icon-xs"
+              label="Break symbol link"
+              icon={<Unlink />}
+              command="symbol.break"
+              onClick={onBreakSymbol}
+            />
+          </div>
+        </Section>
+      )}
 
       <Section title="Layer">
         <div className="grid grid-cols-2 gap-1.5">

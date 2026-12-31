@@ -39,6 +39,7 @@ pub mod session;
 pub mod shape;
 pub mod snap;
 pub mod svg;
+pub mod symbols;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod text;

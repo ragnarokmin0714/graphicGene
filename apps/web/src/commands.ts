@@ -35,6 +35,8 @@ export const COMMANDS: readonly Command[] = [
   { id: "arrange.ungroup", label: "Ungroup", group: "Arrange" },
   { id: "arrange.mask", label: "Make clipping mask", group: "Arrange" },
   { id: "arrange.unmask", label: "Release clipping mask", group: "Arrange" },
+  { id: "symbol.create", label: "Create symbol", group: "Arrange" },
+  { id: "symbol.break", label: "Break symbol link", group: "Arrange" },
   { id: "text.outlines", label: "Create outlines", group: "Arrange" },
   { id: "arrange.flipHorizontal", label: "Flip horizontal", group: "Arrange" },
   { id: "arrange.flipVertical", label: "Flip vertical", group: "Arrange" },

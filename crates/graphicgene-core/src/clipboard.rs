@@ -42,10 +42,10 @@ struct Clip {
 
 /// A node with its descendants inline, instead of as ids into an arena.
 #[derive(Serialize, Deserialize)]
-struct Tree {
-    node: Node,
+pub(crate) struct Tree {
+    pub(crate) node: Node,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    children: Vec<Tree>,
+    pub(crate) children: Vec<Tree>,
 }
 
 /// The clipboard text for `ids` and everything inside them; `None` when
@@ -118,7 +118,9 @@ pub fn paste(
     let to_local = doc.world_transform(parent)?.inverse();
     let mut commands = Vec::new();
     let mut pasted = Vec::new();
-    for (offset, mut tree) in clip.nodes.into_iter().enumerate() {
+    let mut nodes = clip.nodes;
+    settle_symbols(doc, &mut nodes)?;
+    for (offset, mut tree) in nodes.into_iter().enumerate() {
         tree.node.common.transform = to_local * tree.node.common.transform;
         let id = instantiate(doc, tree, &mut commands);
         commands.push(Command::Attach {
@@ -160,7 +162,59 @@ pub fn duplicate(doc: &mut Document, ids: &[NodeId]) -> Result<Option<(Command, 
     Ok(Some((Command::Batch(commands), copies)))
 }
 
+/// Instances copied here stay instances of their symbol. Ones from another
+/// document, whose number is taken here by something else — or by what
+/// theirs has since become — get a number of their own.
+fn settle_symbols(doc: &Document, nodes: &mut [Tree]) -> Result<()> {
+    let mut found: BTreeMap<u32, String> = BTreeMap::new();
+    for tree in nodes.iter() {
+        tree.symbols(&mut found)?;
+    }
+    if found.is_empty() || !doc.has_symbols() {
+        return Ok(());
+    }
+    let here = crate::symbols::instances(doc);
+    let mut next = found
+        .keys()
+        .next_back()
+        .map_or(1, |last| last.wrapping_add(1).max(doc.new_symbol()));
+    let mut renumbered = BTreeMap::new();
+    for (symbol, contents) in found {
+        if let Some(&(id, _)) = here.iter().find(|&&(_, s)| s == symbol)
+            && serde_json::to_string(&tree(doc, id)?.children)? != contents
+        {
+            renumbered.insert(symbol, next);
+            next = next.wrapping_add(1);
+        }
+    }
+    for tree in nodes {
+        tree.renumber(&renumbered);
+    }
+    Ok(())
+}
+
 impl Tree {
+    /// The contents of each symbol with an instance in this tree, as text.
+    fn symbols(&self, into: &mut BTreeMap<u32, String>) -> Result<()> {
+        if let Some(symbol) = self.node.common.symbol
+            && !into.contains_key(&symbol)
+        {
+            into.insert(symbol, serde_json::to_string(&self.children)?);
+        }
+        self.children
+            .iter()
+            .try_for_each(|child| child.symbols(into))
+    }
+
+    fn renumber(&mut self, symbols: &BTreeMap<u32, u32>) {
+        if let Some(new) = self.node.common.symbol.and_then(|s| symbols.get(&s)) {
+            self.node.common.symbol = Some(*new);
+        }
+        for child in &mut self.children {
+            child.renumber(symbols);
+        }
+    }
+
     /// The families of every text in this tree.
     fn families(&self, into: &mut std::collections::BTreeSet<String>) {
         if let NodeKind::Text(text) = &self.node.kind {
@@ -290,7 +344,7 @@ fn place(doc: &mut Document, tree: Tree) -> NodeId {
 
 /// `id` and its descendants, cut loose from the arena: no parent, and a
 /// group's children inline rather than as ids.
-fn tree(doc: &Document, id: NodeId) -> Result<Tree> {
+pub(crate) fn tree(doc: &Document, id: NodeId) -> Result<Tree> {
     let mut node = doc.get(id)?.clone();
     node.common.parent = None;
     let mut children = Vec::new();
@@ -308,7 +362,7 @@ fn tree(doc: &Document, id: NodeId) -> Result<Tree> {
 /// The tree came off the clipboard, so it is not trusted to be well formed:
 /// ids inside it are dropped, and so are children under anything but a
 /// group.
-fn instantiate(doc: &mut Document, tree: Tree, commands: &mut Vec<Command>) -> NodeId {
+pub(crate) fn instantiate(doc: &mut Document, tree: Tree, commands: &mut Vec<Command>) -> NodeId {
     let Tree { mut node, children } = tree;
     node.common.parent = None;
     let children = match &mut node.kind {

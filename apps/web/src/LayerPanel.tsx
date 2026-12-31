@@ -1,4 +1,5 @@
 import {
+  Component,
   Eye,
   EyeOff,
   Folder,
@@ -38,6 +39,9 @@ export type LayerActions = {
   /** The topmost selected shape clips the rest. */
   makeMask: () => void;
   releaseMask: () => void;
+  /** The selection becomes a symbol: its copies follow each other's contents. */
+  createSymbol: () => void;
+  breakSymbol: () => void;
   /** The selected text runs along the selected path. */
   textOnPath: () => void;
   releaseText: () => void;
@@ -157,6 +161,7 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions, footer }: 
 
   const canUngroup = layers.some((l) => l.selected && l.kind === "group");
   const canRelease = layers.some((l) => l.selected && l.mask);
+  const canBreak = layers.some((l) => l.selected && l.symbol);
 
   return (
     <aside className="bg-card w-panel flex shrink-0 flex-col border-r" aria-label="Layers">
@@ -286,6 +291,14 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions, footer }: 
                   Release clipping mask
                   <MenuKey command="arrange.unmask" />
                 </ContextMenuItem>
+                <ContextMenuItem onSelect={actions.createSymbol}>
+                  Create symbol
+                  <MenuKey command="symbol.create" />
+                </ContextMenuItem>
+                <ContextMenuItem disabled={!canBreak} onSelect={actions.breakSymbol}>
+                  Break symbol link
+                  <MenuKey command="symbol.break" />
+                </ContextMenuItem>
                 <ContextMenuItem onSelect={actions.textOnPath}>Put text on path</ContextMenuItem>
                 <ContextMenuItem onSelect={actions.releaseText}>Release text from path</ContextMenuItem>
                 <ContextMenuItem onSelect={actions.outlineText}>
@@ -325,20 +338,22 @@ export const LayerPanel = memo(function LayerPanel({ layers, actions, footer }: 
   );
 });
 
-/** What a row is; a clipping mask and its shape are told apart, as Illustrator does. */
+/** What a row is; clipping masks, their shapes and symbols are told apart, as Illustrator does. */
 function KindIcon({ layer }: { layer: LayerRow }) {
   const { kind } = layer;
   const Icon = layer.mask
     ? SquareDashed
     : layer.clips
       ? Scissors
-      : kind === "group"
-        ? Folder
-        : kind === "text"
-          ? Type
-          : kind === "image"
-            ? ImageIcon
-            : Spline;
+      : layer.symbol
+        ? Component
+        : kind === "group"
+          ? Folder
+          : kind === "text"
+            ? Type
+            : kind === "image"
+              ? ImageIcon
+              : Spline;
   return <Icon className="text-muted-foreground group-data-selected:text-primary size-3.5 shrink-0" />;
 }
 

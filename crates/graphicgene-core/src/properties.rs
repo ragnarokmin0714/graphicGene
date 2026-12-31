@@ -24,6 +24,7 @@ use crate::node::{
 };
 use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
 use crate::shape::{MAX_SIDES, MIN_SIDES, Primitive};
+use crate::symbols;
 use crate::text::{SpanChange, TextAlign, TextNode, TextSpan, TextStyle};
 
 /// The smallest width or height a field can set, in document units: a frame
@@ -100,6 +101,9 @@ pub struct Properties {
     /// The stars' points and inner radius (0 to 1), when any are selected.
     pub star_points: Option<Shared<u32>>,
     pub star_inner: Option<Shared<f64>>,
+    /// How many instances the one symbol selected has, the selected ones
+    /// included; `None` when anything else is selected.
+    pub instances: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -319,6 +323,15 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         sides: Shared::of(polygons()),
         star_points: Shared::of(stars().map(|(points, _)| points)),
         star_inner: Shared::of(stars().map(|(_, inner)| inner)),
+        instances: match Shared::of(ids.iter().map(|&id| symbols::symbol_of(doc, id))) {
+            Some(Shared::Same(Some(symbol))) => Some(
+                symbols::instances(doc)
+                    .iter()
+                    .filter(|&&(_, s)| s == symbol)
+                    .count(),
+            ),
+            _ => None,
+        },
     }))
 }
 
