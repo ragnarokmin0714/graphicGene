@@ -7,7 +7,7 @@ use graphicgene_core::color::LinearRgba;
 use graphicgene_core::doc::Document;
 use graphicgene_core::geom::{Affine, BezPath, Ellipse, Point, Rect, Shape};
 use graphicgene_core::node::{
-    BlendMode, Dash, Effects, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stroke,
+    BlendMode, Brush, Dash, Effects, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stroke,
 };
 use graphicgene_core::paint::{ColorStop, Gradient, GradientKind, Paint};
 use graphicgene_render::{
@@ -103,6 +103,14 @@ fn shape(rng: &mut Rng) -> Node {
             stroke.dash = Some(Dash {
                 length: rng.range(1.0, 10.0),
                 gap: rng.range(1.0, 10.0),
+            });
+        }
+        if rng.below(3) == 0 {
+            stroke.brush = Some(Brush {
+                roundness: rng.range(0.1, 1.0),
+                angle: rng.range(0.0, 180.0),
+                start: rng.range(0.0, 1.0),
+                end: rng.range(0.0, 1.0),
             });
         }
         v.stroke = Some(stroke);

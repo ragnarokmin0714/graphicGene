@@ -695,6 +695,7 @@ export function App() {
       ]),
       { id: "tool.pen", key: "p", run: () => changeTool("pen") },
       { id: "tool.pencil", key: "n", run: () => changeTool("pencil") },
+      { id: "tool.brush", key: "b", run: () => changeTool("brush") },
       { id: "tool.scissors", key: "c", run: () => changeTool("scissors") },
       { id: "tool.knife", key: "k", run: () => changeTool("knife") },
       { id: "tool.line", key: "\\", code: "Backslash", run: () => changeTool("line") },

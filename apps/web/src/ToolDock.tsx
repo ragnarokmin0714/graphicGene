@@ -1,4 +1,5 @@
 import {
+  Brush,
   Circle,
   Frame,
   Hand,
@@ -41,6 +42,7 @@ const TOOLS: { tool: Tool; label: string; icon: React.ReactNode }[] = [
   { tool: "line", label: "Line", icon: <Slash /> },
   { tool: "pen", label: "Pen", icon: <PenTool /> },
   { tool: "pencil", label: "Pencil", icon: <Pencil /> },
+  { tool: "brush", label: "Brush", icon: <Brush /> },
   { tool: "scissors", label: "Scissors", icon: <Scissors /> },
   { tool: "knife", label: "Knife", icon: <Slice /> },
   { tool: "text", label: "Text", icon: <Type /> },

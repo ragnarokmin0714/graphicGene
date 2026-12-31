@@ -176,6 +176,25 @@ fn write_node(
             if d.is_empty() {
                 return Ok(());
             }
+            // SVG has no brushes: such a stroke goes out as the shape it is.
+            if let Some(stroke) = vector.stroke.filter(|s| s.brush.is_some()) {
+                let accuracy = crate::stroke::drawing_accuracy(stroke.width);
+                let drawn = crate::stroke::outline(&vector.path, &stroke, accuracy).to_svg();
+                let inner = format!("{indent}  ");
+                let _ = writeln!(out, "{indent}<g{attrs}>");
+                if vector.fill.is_some() {
+                    let mut fill = fill_attrs(vector.fill.as_ref(), &inner, out, gradients);
+                    if vector.fill_rule == FillRule::EvenOdd {
+                        fill.push_str(r#" fill-rule="evenodd""#);
+                    }
+                    let _ = writeln!(out, r#"{inner}<path d="{d}"{fill}/>"#);
+                }
+                let color = Paint::Solid(stroke.color);
+                let fill = fill_attrs(Some(&color), &inner, out, gradients);
+                let _ = writeln!(out, r#"{inner}<path d="{drawn}"{fill}/>"#);
+                let _ = writeln!(out, "{indent}</g>");
+                return Ok(());
+            }
             let mut paint = fill_attrs(vector.fill.as_ref(), &indent, out, gradients);
             if vector.fill.is_some() && vector.fill_rule == FillRule::EvenOdd {
                 paint.push_str(r#" fill-rule="evenodd""#);

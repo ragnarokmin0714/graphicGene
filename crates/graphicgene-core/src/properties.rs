@@ -20,7 +20,8 @@ use crate::error::Result;
 use crate::geom::{Affine, Vec2};
 use crate::gesture::Frame;
 use crate::node::{
-    BlendMode, Dash, Effects, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stroke, VectorNode,
+    BlendMode, Brush, Dash, Effects, LineCap, LineJoin, Node, NodeId, NodeKind, Shadow, Stroke,
+    VectorNode,
 };
 use crate::paint::{ColorStop, Gradient, GradientKind, Paint};
 use crate::shape::{MAX_SIDES, MIN_SIDES, Primitive};
@@ -90,6 +91,8 @@ pub struct Properties {
     /// Dash length and gap; 0 for a solid line.
     pub stroke_dash: Option<Shared<f64>>,
     pub stroke_gap: Option<Shared<f64>>,
+    /// The brush, `Same(None)` for a plain line.
+    pub stroke_brush: Option<Shared<Option<Brush>>>,
     /// What the selected text has in common; `None` when there is none.
     pub text: Option<TextProperties>,
     /// The rectangles' corner radii — top-left, top-right, bottom-right,
@@ -188,6 +191,8 @@ pub enum Property {
     /// The gap between dashes; 0 makes the line solid. A solid line gets
     /// dashes as long as its gaps.
     StrokeGap(f64),
+    /// Draw the strokes with a brush, or as plain lines again.
+    StrokeBrush(Option<Brush>),
     /// Text only, as are the rest.
     FontFamily(String),
     FontSize(f64),
@@ -318,6 +323,7 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         stroke_join: Shared::of(strokes().map(|s| s.join)),
         stroke_dash: Shared::of(strokes().map(|s| s.dash.map_or(0.0, |d| d.length))),
         stroke_gap: Shared::of(strokes().map(|s| s.dash.map_or(0.0, |d| d.gap))),
+        stroke_brush: Shared::of(strokes().map(|s| s.brush)),
         text,
         corners,
         sides: Shared::of(polygons()),
@@ -723,6 +729,24 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
                     gap,
                 });
             })?;
+        }
+        Property::StrokeBrush(brush) => {
+            let brush = brush.map(|b| {
+                let share = |v: f64| {
+                    if v.is_finite() {
+                        v.clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    }
+                };
+                Brush {
+                    roundness: share(b.roundness),
+                    angle: if b.angle.is_finite() { b.angle } else { 0.0 },
+                    start: share(b.start),
+                    end: share(b.end),
+                }
+            });
+            strokes(doc, ids, |s| s.brush = brush)?;
         }
         Property::FontFamily(ref family) => text(doc, ids, |t| t.style.family.clone_from(family))?,
         Property::FontSize(size) if size.is_finite() => {

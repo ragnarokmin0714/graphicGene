@@ -551,19 +551,20 @@ impl Gesture {
         Ok(())
     }
 
-    /// Start a pencil stroke in `color`. Like a new shape, the node renders
-    /// while it is drawn and reaches the journal only on release.
-    pub fn pencil(
+    /// Start a freehand line drawn with `stroke`. Like a new shape, the node
+    /// renders while it is drawn and reaches the journal only on release.
+    pub fn freehand(
         doc: &mut Document,
         selection: &mut Selection,
-        color: LinearRgba,
+        name: &str,
+        stroke: Stroke,
         start: Point,
     ) -> Result<Gesture> {
         let root = doc.root();
         let index = doc.children_of(root)?.len();
-        let mut node = Node::vector("Pencil", BezPath::new(), None);
+        let mut node = Node::vector(name, BezPath::new(), None);
         if let NodeKind::Vector(vector) = &mut node.kind {
-            vector.stroke = Some(Stroke::solid(color, LINE_WIDTH));
+            vector.stroke = Some(stroke);
             vector.path.move_to(start);
         }
         let id = doc.insert_detached(node);

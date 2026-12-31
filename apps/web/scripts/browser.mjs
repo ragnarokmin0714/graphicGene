@@ -972,6 +972,49 @@ const GROUPS = {
     e.check(saved.version === 10, "saved as version 10");
   },
 
+  async brush(e) {
+    // Drawn with the brush: broad one way, thin the other.
+    await e.key("b");
+    e.check((await e.button("Brush").first().getAttribute("aria-pressed")) === "true", "B takes the brush");
+    await e.drag([100, 100], [220, 220], { steps: 12 });
+    await e.drag([400, 100], [280, 220], { steps: 12 });
+    e.check((await e.layers()) === 2, "it stays in hand: two strokes, two layers");
+    const falling = await e.ink(130, 155, 190, 165);
+    const rising = await e.ink(310, 155, 370, 165);
+    e.check(falling > rising * 3 && rising > 0, `a 45° nib is broad down to the right and thin up to it (${falling} against ${rising} px)`);
+    await e.shot("calligraphic");
+    // A wave, tapered from the panel.
+    await e.page.mouse.move(...(await e.at(100, 350)));
+    await e.page.mouse.down();
+    for (let i = 1; i <= 40; i++) {
+      await e.page.mouse.move(...(await e.at(100 + i * 8, 350 + Math.sin(i / 5) * 40)));
+    }
+    await e.page.mouse.up();
+    await e.frames();
+    await e.key("v");
+    const menu = e.page.locator('aside button[aria-label="Brush"]');
+    e.check((await menu.innerText()).trim() === "Calligraphic", "the panel names the brush");
+    e.check((await e.button("Stroke ends").count()) === 0 && (await e.field("Dash").count()) === 0, "and hides what a brush has no use for");
+    await menu.click();
+    await e.menuItem("Tapered").click();
+    await e.frames();
+    await e.set("Stroke width", 24);
+    const [thin, broad] = [await e.ink(100, 300, 104, 420), await e.ink(258, 260, 262, 440)];
+    e.check(broad > thin * 3, `Tapered is thin at the start and full in the middle (${thin} and ${broad} px)`);
+    await e.shot("tapered");
+    await e.set("End width", 100);
+    e.check((await menu.innerText()).trim() === "Tapered start", "an end typed back to full is the taper at one end");
+    await e.set("Nib roundness", 30);
+    e.check((await menu.innerText()).trim() === "Custom", "a nib of one's own is Custom");
+    await e.shot("custom");
+    const svg = (await e.export("SVG")).data.toString("utf8");
+    e.check(!svg.includes("stroke-width"), "SVG gets the strokes as shapes");
+    await menu.click();
+    await e.menuItem("Plain").click();
+    await e.page.getByRole("menu").waitFor({ state: "detached" });
+    e.check((await e.field("Dash").count()) === 1, "Plain brings the ends, corners and dashes back");
+  },
+
   async shortcuts(e) {
     await e.page.getByRole("button", { name: /^Preferences/ }).click();
     await e.menuItem("Edit shortcuts").click();

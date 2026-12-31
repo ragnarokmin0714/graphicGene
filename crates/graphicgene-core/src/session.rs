@@ -42,7 +42,7 @@ use crate::guides::{GuideAxis, Guideline};
 use crate::hit;
 use crate::layers::{self, Arrange, Drop};
 use crate::layout;
-use crate::node::{Node, NodeId, NodeKind, Stroke};
+use crate::node::{Brush, Node, NodeId, NodeKind, Stroke};
 use crate::paint::Paint;
 use crate::path_edit::{DeleteOutcome, EditView, PathEdit, PressOutcome};
 use crate::pen::PenSession;
@@ -57,6 +57,9 @@ use text::TextEdit;
 pub use text::{CaretStep, TextMarks, TextView};
 use tools::Route;
 pub use tools::{Grab, PEN_STROKE_WIDTH, Pointer, Tool};
+
+/// The brush tool's strokes are drawn this wide, in document units.
+pub const BRUSH_WIDTH: f64 = 10.0;
 
 /// An interaction that outlives a single press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +204,8 @@ pub struct Session {
     property_edit: Option<PropertyEdit>,
     /// What the pointer does on the canvas.
     tool: Tool,
+    /// The brush last given to a stroke, which the brush tool draws with.
+    brush: Option<Brush>,
     /// Where the moves and release of the press in progress go.
     route: Option<Route>,
     /// Where the last press went, so the double-click that ends a pen path
@@ -689,10 +694,30 @@ impl Session {
     pub fn begin_pencil(&mut self, color: LinearRgba, point: Point) -> Result<()> {
         self.cancel_gesture()?;
         self.cancel_property()?;
-        self.gesture = Some(Gesture::pencil(
+        self.gesture = Some(Gesture::freehand(
             &mut self.document,
             &mut self.selection,
-            color,
+            "Pencil",
+            Stroke::solid(color, gesture::LINE_WIDTH),
+            point,
+        )?);
+        Ok(())
+    }
+
+    /// Start a brush stroke in `color`, with the brush last given to a
+    /// stroke, or a broad pen.
+    pub fn begin_brush(&mut self, color: LinearRgba, point: Point) -> Result<()> {
+        self.cancel_gesture()?;
+        self.cancel_property()?;
+        let stroke = Stroke {
+            brush: Some(self.brush.unwrap_or(Brush::CALLIGRAPHIC)),
+            ..Stroke::solid(color, BRUSH_WIDTH)
+        };
+        self.gesture = Some(Gesture::freehand(
+            &mut self.document,
+            &mut self.selection,
+            "Brush stroke",
+            stroke,
             point,
         )?);
         Ok(())
@@ -1144,6 +1169,9 @@ impl Session {
     /// a removed fill. Returns whether anything changed.
     pub fn set_property(&mut self, property: Property) -> Result<bool> {
         self.cancel_property()?;
+        if let Property::StrokeBrush(Some(brush)) = property {
+            self.brush = Some(brush);
+        }
         if !self.preview_property(property)? {
             return Ok(false);
         }

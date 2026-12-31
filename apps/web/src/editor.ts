@@ -104,6 +104,8 @@ export type Properties = {
   /** Dash length and gap; 0 for a solid line. */
   strokeDash?: number | Mixed;
   strokeGap?: number | Mixed;
+  /** `null` is a plain line; caps, corners and dashes do nothing under a brush. */
+  strokeBrush?: Brush | null | Mixed;
   /** Rectangles' corner radii: top-left, top-right, bottom-right, bottom-left. Left out without a rectangle. */
   corners?: readonly (number | Mixed)[];
   /** Polygons' sides; left out without a polygon. */
@@ -124,6 +126,17 @@ export type Properties = {
     /** The boxes' fixed width; null when they grow with their text. */
     boxWidth: number | null | Mixed;
   };
+};
+
+/** The nib a stroke is drawn with, and how wide it is at the line's ends. */
+export type Brush = {
+  /** The nib's short side over its long one: 1 is round. */
+  roundness: number;
+  /** Which way the nib's long side lies, degrees counter-clockwise. */
+  angle: number;
+  /** Width at each end, as a share of the stroke's. */
+  start: number;
+  end: number;
 };
 
 /** One change made through the properties panel. */
@@ -169,6 +182,7 @@ export type PropertyChange =
   | { strokeDash: number }
   /** 0 makes the line solid; a solid line gets dashes as long as its gaps. */
   | { strokeGap: number }
+  | { strokeBrush: Brush | null }
   | { fontFamily: string }
   | { fontSize: number }
   /** A multiple of the font size. */
@@ -309,6 +323,8 @@ export type Tool =
   | "line"
   | "pen"
   | "pencil"
+  /** The pencil with a brush: draws with the last brush used. */
+  | "brush"
   | "text"
   | "eyedropper"
   | "hand"

@@ -219,6 +219,38 @@ pub struct Dash {
     pub gap: f64,
 }
 
+/// A brush to draw a stroke with, instead of a line as wide everywhere:
+/// Illustrator's calligraphic brush and its width profiles in one. The
+/// stroke's width is the nib's; its caps, joins and dashes do not apply.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Brush {
+    /// The nib's short side as a share of its long one: 1 is round.
+    pub roundness: f64,
+    /// The way the nib's long side points, in degrees, counter-clockwise.
+    pub angle: f64,
+    /// The width where the path starts and where it ends, as shares of the
+    /// width in the middle: 1 and 1 is as wide everywhere, 0 a point.
+    pub start: f64,
+    pub end: f64,
+}
+
+impl Brush {
+    /// A broad pen held at 45°.
+    pub const CALLIGRAPHIC: Brush = Brush {
+        roundness: 0.2,
+        angle: 45.0,
+        start: 1.0,
+        end: 1.0,
+    };
+    /// A round brush, coming to a point at both ends.
+    pub const TAPERED: Brush = Brush {
+        roundness: 1.0,
+        angle: 0.0,
+        start: 0.0,
+        end: 0.0,
+    };
+}
+
 /// A path's outline paint. The style fields are left out of the file when
 /// they hold their defaults, so a plain stroke reads as it always did.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -232,6 +264,9 @@ pub struct Stroke {
     /// None for a solid line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dash: Option<Dash>,
+    /// None for a plain line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brush: Option<Brush>,
 }
 
 impl Stroke {
@@ -243,6 +278,7 @@ impl Stroke {
             cap: LineCap::Butt,
             join: LineJoin::Miter,
             dash: None,
+            brush: None,
         }
     }
 }

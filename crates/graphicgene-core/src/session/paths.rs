@@ -17,17 +17,14 @@ use crate::geom::{Affine, BezPath, Point, Shape};
 use crate::gesture::{self, Frame, Modifiers};
 use crate::hit;
 use crate::layers;
-use crate::node::{
-    BlendMode, Effects, FillRule, LineCap, LineJoin, Node, NodeCommon, NodeId, NodeKind, Stroke,
-};
+use crate::node::{BlendMode, Effects, FillRule, Node, NodeCommon, NodeId, NodeKind};
+use crate::stroke::MITER_LIMIT;
 
 use super::Session;
 
 /// How far an outlined or offset curve may stray from the true one, in
 /// document units: a twentieth of a pixel at 100%.
 const ACCURACY: f64 = 0.05;
-/// Corners reach at most this many half-widths out, as strokes' do.
-const MITER_LIMIT: f64 = 4.0;
 
 /// Which way to flip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,7 +237,7 @@ impl Session {
                 .determinant()
                 .abs()
                 .sqrt();
-            let outline = stroked(&vector.path, &stroke, ACCURACY / scale.max(1e-9));
+            let outline = crate::stroke::outline(&vector.path, &stroke, ACCURACY / scale.max(1e-9));
             if outline.elements().is_empty() {
                 continue;
             }
@@ -624,31 +621,6 @@ impl Session {
         }
         Ok((commands, ids))
     }
-}
-
-/// The outline of `path` drawn with `stroke`, filled non-zero.
-fn stroked(path: &BezPath, stroke: &Stroke, accuracy: f64) -> BezPath {
-    let mut style = kurbo::Stroke::new(stroke.width)
-        .with_caps(match stroke.cap {
-            LineCap::Butt => Cap::Butt,
-            LineCap::Round => Cap::Round,
-            LineCap::Square => Cap::Square,
-        })
-        .with_join(match stroke.join {
-            LineJoin::Miter => Join::Miter,
-            LineJoin::Round => Join::Round,
-            LineJoin::Bevel => Join::Bevel,
-        })
-        .with_miter_limit(MITER_LIMIT);
-    if let Some(dash) = stroke.dash.filter(|d| d.length > 0.0 && d.gap > 0.0) {
-        style = style.with_dashes(0.0, [dash.length, dash.gap]);
-    }
-    kurbo::stroke(
-        path.elements().iter().copied(),
-        &style,
-        &StrokeOpts::default(),
-        accuracy,
-    )
 }
 
 fn ends(sub: &Subpath) -> (Point, Point) {

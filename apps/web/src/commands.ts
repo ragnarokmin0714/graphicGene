@@ -15,6 +15,7 @@ export const COMMANDS: readonly Command[] = [
   { id: "tool.line", label: "Line", group: "Tools" },
   { id: "tool.pen", label: "Pen", group: "Tools" },
   { id: "tool.pencil", label: "Pencil", group: "Tools" },
+  { id: "tool.brush", label: "Brush", group: "Tools" },
   { id: "tool.scissors", label: "Scissors", group: "Tools" },
   { id: "tool.knife", label: "Knife", group: "Tools" },
   { id: "tool.text", label: "Text", group: "Tools" },

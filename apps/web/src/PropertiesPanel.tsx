@@ -51,6 +51,7 @@ import type {
   Alignment,
   Axis,
   BlendModeName,
+  Brush,
   Combine,
   FillKind,
   GradientFill,
@@ -77,6 +78,14 @@ export type PropertyActions = {
   onCancel: () => void;
   /** A typed value, a step, a swatch: one undo step at once. */
   onSet: (change: PropertyChange) => void;
+};
+
+/** The four callbacks a number or colour field needs, made from the change a value stands for. */
+type FieldHandlers = <T>(change: (value: T) => PropertyChange) => {
+  onPreview: (value: T) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+  onSet: (value: T) => void;
 };
 
 export type ArrangeActions = {
@@ -201,11 +210,11 @@ function Sections({
   onAddFont,
 }: Props & { properties: Properties }) {
   /** The four callbacks a field needs, for one property. */
-  const field = <T,>(change: (value: T) => PropertyChange) => ({
-    onPreview: (value: T) => onPreview(change(value)),
+  const field: FieldHandlers = (change) => ({
+    onPreview: (value) => onPreview(change(value)),
     onCommit,
     onCancel,
-    onSet: (value: T) => onSet(change(value)),
+    onSet: (value) => onSet(change(value)),
   });
 
   return (
@@ -427,44 +436,116 @@ function Sections({
                   step={0.5}
                   {...field((strokeWidth: number) => ({ strokeWidth }))}
                 />
+                <BrushMenu brush={p.strokeBrush ?? null} onSet={(strokeBrush) => onSet({ strokeBrush })} />
               </div>
-              <div className="flex items-center gap-2">
-                <Segmented
-                  label="Stroke ends"
-                  options={CAPS}
-                  value={p.strokeCap ?? "butt"}
-                  onSet={(strokeCap) => onSet({ strokeCap })}
-                />
-                <Segmented
-                  label="Stroke corners"
-                  options={JOINS}
-                  value={p.strokeJoin ?? "miter"}
-                  onSet={(strokeJoin) => onSet({ strokeJoin })}
-                />
-              </div>
-              {/* 0 is a solid line: typing a dash or a gap starts dashing. */}
-              <div className="grid grid-cols-2 gap-1.5">
-                <NumberField
-                  name="Dash"
-                  label="Dash"
-                  value={p.strokeDash ?? 0}
-                  min={0}
-                  step={1}
-                  {...field((strokeDash: number) => ({ strokeDash }))}
-                />
-                <NumberField
-                  name="Gap"
-                  label="Gap"
-                  value={p.strokeGap ?? 0}
-                  min={0}
-                  step={1}
-                  {...field((strokeGap: number) => ({ strokeGap }))}
-                />
-              </div>
+              {p.strokeBrush && p.strokeBrush !== "mixed" && (
+                <BrushFields brush={p.strokeBrush} field={field} />
+              )}
+              {/* A brush draws its own ends and corners, and no dashes. */}
+              {!p.strokeBrush && (
+                <>
+                  <div className="flex items-center gap-2">
+                    <Segmented
+                      label="Stroke ends"
+                      options={CAPS}
+                      value={p.strokeCap ?? "butt"}
+                      onSet={(strokeCap) => onSet({ strokeCap })}
+                    />
+                    <Segmented
+                      label="Stroke corners"
+                      options={JOINS}
+                      value={p.strokeJoin ?? "miter"}
+                      onSet={(strokeJoin) => onSet({ strokeJoin })}
+                    />
+                  </div>
+                  {/* 0 is a solid line: typing a dash or a gap starts dashing. */}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <NumberField
+                      name="Dash"
+                      label="Dash"
+                      value={p.strokeDash ?? 0}
+                      min={0}
+                      step={1}
+                      {...field((strokeDash: number) => ({ strokeDash }))}
+                    />
+                    <NumberField
+                      name="Gap"
+                      label="Gap"
+                      value={p.strokeGap ?? 0}
+                      min={0}
+                      step={1}
+                      {...field((strokeGap: number) => ({ strokeGap }))}
+                    />
+                  </div>
+                </>
+              )}
             </>
           )}
         </PaintSection>
       )}
+    </div>
+  );
+}
+
+/** Illustrator's two everyday kinds of brush, and the taper at one end only. */
+const BRUSHES: { label: string; brush: Brush | null }[] = [
+  { label: "Plain", brush: null },
+  { label: "Calligraphic", brush: { roundness: 0.2, angle: 45, start: 1, end: 1 } },
+  { label: "Tapered", brush: { roundness: 1, angle: 0, start: 0, end: 0 } },
+  { label: "Tapered start", brush: { roundness: 1, angle: 0, start: 0, end: 1 } },
+  { label: "Tapered end", brush: { roundness: 1, angle: 0, start: 1, end: 0 } },
+];
+
+const sameBrush = (a: Brush | null, b: Brush | null) =>
+  a === b ||
+  (!!a && !!b && a.roundness === b.roundness && a.angle === b.angle && a.start === b.start && a.end === b.end);
+
+function BrushMenu({ brush, onSet }: { brush: Brush | null | "mixed"; onSet: (brush: Brush | null) => void }) {
+  const label =
+    brush === "mixed" ? "Mixed" : (BRUSHES.find((preset) => sameBrush(preset.brush, brush))?.label ?? "Custom");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label="Brush" className={`${FIELD} min-w-0 justify-between px-2 font-normal`}>
+          <span className="truncate">{label}</span>
+          <ChevronDown className="opacity-60" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-36">
+        {BRUSHES.map((preset) => (
+          <DropdownMenuItem key={preset.label} onSelect={() => onSet(preset.brush)}>
+            {preset.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function BrushFields({ brush, field }: { brush: Brush; field: FieldHandlers }) {
+  const share = (key: "roundness" | "start" | "end", name: string, label: string, min: number) => (
+    <NumberField
+      name={name}
+      label={label}
+      value={brush[key] * 100}
+      min={min}
+      max={100}
+      unit="%"
+      {...field((percent: number) => ({ strokeBrush: { ...brush, [key]: percent / 100 } }))}
+    />
+  );
+  return (
+    <div className="grid grid-cols-2 gap-1.5">
+      {share("roundness", "Nib roundness", "Nib", 1)}
+      <NumberField
+        name="Nib angle"
+        label={<RotateCcw />}
+        value={brush.angle}
+        unit="°"
+        {...field((angle: number) => ({ strokeBrush: { ...brush, angle } }))}
+      />
+      {share("start", "Start width", "Start", 0)}
+      {share("end", "End width", "End", 0)}
     </div>
   );
 }
@@ -1134,7 +1215,6 @@ function JoinIcon({ join }: { join: StrokeJoin }) {
   );
 }
 
-/** Three lines of growing weight: the usual sign for stroke width. */
 /**
  * What can be made of the selected paths. The offset is typed first and
  * applied by its button, as in Illustrator's dialog; it is kept from one
@@ -1192,6 +1272,7 @@ function OutlineStrokeIcon() {
   );
 }
 
+/** Three lines of growing weight: the usual sign for stroke width. */
 function StrokeWidthIcon() {
   return (
     <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeLinecap="round">

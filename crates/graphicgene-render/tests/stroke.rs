@@ -4,7 +4,7 @@
 use graphicgene_core::color::LinearRgba;
 use graphicgene_core::doc::Document;
 use graphicgene_core::geom::{BezPath, Size};
-use graphicgene_core::node::{Dash, LineCap, Node, NodeKind, Stroke};
+use graphicgene_core::node::{Brush, Dash, LineCap, Node, NodeKind, Stroke};
 use graphicgene_render::export::{Image, image};
 
 /// A 4-wide line from (10, 10) to (90, 10) on a 100 × 20 artboard.
@@ -59,4 +59,36 @@ fn round_and_square_caps_reach_past_the_ends() {
     assert_eq!(alpha(&cap(LineCap::Butt), 8, 9), 0);
     assert!(alpha(&cap(LineCap::Round), 8, 9) > 0);
     assert_eq!(alpha(&cap(LineCap::Square), 8, 9), 255);
+}
+
+#[test]
+fn a_brush_decides_how_wide_the_line_is_where() {
+    let brushed = |brush| {
+        line(Stroke {
+            brush: Some(brush),
+            // A brush has no dashes.
+            dash: Some(Dash {
+                length: 10.0,
+                gap: 10.0,
+            }),
+            ..Stroke::solid(LinearRgba::BLACK, 12.0)
+        })
+    };
+    let tapered = brushed(Brush::TAPERED);
+    for x in [40, 50, 60] {
+        assert_eq!(alpha(&tapered, x, 5), 255, "full in the middle, at {x}");
+    }
+    assert_eq!(alpha(&tapered, 12, 5), 0, "thin at the start");
+    assert_eq!(alpha(&tapered, 88, 5), 0, "and at the end");
+    assert!(alpha(&tapered, 24, 9) > 200, "no gaps");
+
+    // A flat nib lying along the line leaves a thin one, 0.25 × 12 = 3.
+    let flat = brushed(Brush {
+        roundness: 0.25,
+        angle: 0.0,
+        start: 1.0,
+        end: 1.0,
+    });
+    assert_eq!(alpha(&flat, 50, 9), 255);
+    assert_eq!(alpha(&flat, 50, 7), 0);
 }

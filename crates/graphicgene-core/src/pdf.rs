@@ -267,8 +267,16 @@ impl Page {
                     blend,
                     vector.fill.as_ref(),
                     vector.fill_rule,
-                    vector.stroke,
+                    vector.stroke.filter(|s| s.brush.is_none()),
                 );
+                // PDF has no brushes: such a stroke is drawn as its shape.
+                if let Some(stroke) = vector.stroke.filter(|s| s.brush.is_some()) {
+                    let accuracy = crate::stroke::drawing_accuracy(stroke.width);
+                    let drawn = crate::stroke::outline(&vector.path, &stroke, accuracy);
+                    let color = Paint::Solid(stroke.color);
+                    let rule = FillRule::NonZero;
+                    self.shape(pdf, &drawn, world, opacity, blend, Some(&color), rule, None);
+                }
             }
             NodeKind::Text(text) => {
                 if let Some(layout) = &text.layout {

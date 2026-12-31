@@ -477,6 +477,7 @@ impl Reader<'_> {
                 usvg::LineJoin::Bevel => LineJoin::Bevel,
             },
             dash,
+            brush: None,
         })
     }
 

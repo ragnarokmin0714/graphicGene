@@ -792,7 +792,9 @@ fn draw(
         canvas.fill_path(&path, &paint, rule, transform, None);
     }
 
-    if let Some(stroke) = item.stroke {
+    if let Some(stroke) = item.stroke
+        && item.brushed.is_none()
+    {
         let mut paint = Paint {
             anti_alias: true,
             blend_mode,
@@ -823,6 +825,21 @@ fn draw(
     }
 
     *builder = path.clear();
+    if let (Some(brushed), Some(stroke)) = (&item.brushed, item.stroke) {
+        let mut path = std::mem::take(builder);
+        append_path(&mut path, brushed);
+        let Some(path) = path.finish() else {
+            return;
+        };
+        let mut paint = Paint {
+            anti_alias: true,
+            blend_mode,
+            ..Default::default()
+        };
+        paint.set_color(to_sk_color(stroke.color, item.opacity));
+        canvas.fill_path(&path, &paint, FillRule::Winding, transform, None);
+        *builder = path.clear();
+    }
 }
 
 /// Glyphs a text's span colours, in their own fill but the text's place,

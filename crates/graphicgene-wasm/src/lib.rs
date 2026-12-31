@@ -31,7 +31,7 @@ use graphicgene_core::geom::{Affine, BezPath, Ellipse, Point, Rect, Shape, Size,
 use graphicgene_core::gesture::{GradientEnd, Modifiers, ShapeKind, TransformKind};
 use graphicgene_core::guides::GuideAxis;
 use graphicgene_core::layers::{Arrange, Drop};
-use graphicgene_core::node::{BlendMode, LineCap, LineJoin, Node, NodeId, Shadow, Stroke};
+use graphicgene_core::node::{BlendMode, Brush, LineCap, LineJoin, Node, NodeId, Shadow, Stroke};
 use graphicgene_core::paint::{GradientKind, Paint};
 use graphicgene_core::path_edit::PressOutcome;
 use graphicgene_core::properties::{FillKind, Properties, Property, Shared};
@@ -1320,7 +1320,7 @@ impl Editor {
     // are the screen distances that count as on a shape and on a point.
 
     /// "select", "direct", "rect", "ellipse", "polygon", "star", "line",
-    /// "pen", "pencil", "text", "eyedropper", "hand", "artboard",
+    /// "pen", "pencil", "brush", "text", "eyedropper", "hand", "artboard",
     /// "scissors" or "knife".
     #[wasm_bindgen(getter)]
     pub fn tool(&self) -> String {
@@ -1334,6 +1334,7 @@ impl Editor {
             Tool::Line => "line",
             Tool::Pen => "pen",
             Tool::Pencil => "pencil",
+            Tool::Brush => "brush",
             Tool::Text => "text",
             Tool::Eyedropper => "eyedropper",
             Tool::Hand => "hand",
@@ -1357,6 +1358,7 @@ impl Editor {
             "line" => Tool::Line,
             "pen" => Tool::Pen,
             "pencil" => Tool::Pencil,
+            "brush" => Tool::Brush,
             "text" => Tool::Text,
             "eyedropper" => Tool::Eyedropper,
             "hand" => Tool::Hand,
@@ -1366,7 +1368,7 @@ impl Editor {
             _ => {
                 return Err(JsError::new(
                     "tool is select, direct, rect, ellipse, polygon, star, line, pen, pencil, \
-                     text, eyedropper, hand, artboard, scissors or knife",
+                     brush, text, eyedropper, hand, artboard, scissors or knife",
                 ));
             }
         };
@@ -1980,6 +1982,13 @@ fn properties_json(p: &Properties) -> Value {
     if let Some(gap) = p.stroke_gap {
         out["strokeGap"] = shared(gap, |g| json!(g));
     }
+    if let Some(brush) = p.stroke_brush {
+        out["strokeBrush"] = shared(brush, |b| {
+            b.map_or(Value::Null, |b| {
+                json!({"roundness": b.roundness, "angle": b.angle, "start": b.start, "end": b.end})
+            })
+        });
+    }
     if let Some(corners) = p.corners {
         out["corners"] = json!(corners.map(|c| shared(c, |r| json!(r))));
     }
@@ -2106,6 +2115,20 @@ fn parse_property(change: &str) -> Result<Property, JsError> {
         }),
         "strokeDash" => Property::StrokeDash(number()?),
         "strokeGap" => Property::StrokeGap(number()?),
+        "strokeBrush" if value.is_null() => Property::StrokeBrush(None),
+        "strokeBrush" => {
+            let part = |name: &str| {
+                value[name]
+                    .as_f64()
+                    .ok_or_else(|| invalid("a brush needs roundness, angle, start and end"))
+            };
+            Property::StrokeBrush(Some(Brush {
+                roundness: part("roundness")?,
+                angle: part("angle")?,
+                start: part("start")?,
+                end: part("end")?,
+            }))
+        }
         "fontFamily" => Property::FontFamily(
             value
                 .as_str()

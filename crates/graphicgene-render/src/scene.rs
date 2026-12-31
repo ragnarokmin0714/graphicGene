@@ -51,6 +51,9 @@ pub struct RenderItem {
     pub fill: Option<Paint>,
     pub fill_rule: FillRule,
     pub stroke: Option<Stroke>,
+    /// What a stroke drawn with a brush covers, filled non-zero in the
+    /// stroke's colour, in place of stroking `path`.
+    pub brushed: Option<BezPath>,
     /// A placed picture's pixels, drawn over `path`'s box in place of a
     /// fill. A picture whose pixels have not come yet has none, and is
     /// drawn as its box in `PICTURE_PENDING`.
@@ -520,6 +523,13 @@ fn item(
         fill: fill.clone(),
         fill_rule,
         stroke,
+        brushed: stroke.filter(|s| s.brush.is_some()).map(|s| {
+            graphicgene_core::stroke::outline(
+                path,
+                &s,
+                graphicgene_core::stroke::drawing_accuracy(s.width),
+            )
+        }),
         image,
         coloured,
         paint_box,

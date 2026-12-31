@@ -37,6 +37,8 @@ pub enum Tool {
     Pen,
     /// Freehand, smoothed on release; stays in hand for the next stroke.
     Pencil,
+    /// Freehand with a brush (see `stroke.rs`); stays in hand too.
+    Brush,
     Text,
     /// Gives the selection the fill and stroke of the layer clicked.
     Eyedropper,
@@ -180,6 +182,7 @@ impl Session {
                 Tool::Star => self.begin_create(ShapeKind::Star, color, point)?,
                 Tool::Line => self.begin_create(ShapeKind::Line, color, point)?,
                 Tool::Pencil => self.begin_pencil(color, point)?,
+                Tool::Brush => self.begin_brush(color, point)?,
                 _ => {
                     match grab {
                         Some(Grab::Scale { u, v }) => {
@@ -280,8 +283,8 @@ impl Session {
             }
             Some(Route::Tap) | None => false,
         };
-        // The pencil stays in hand: one stroke is rarely the drawing.
-        if finished && self.tool != Tool::Pencil {
+        // Freehand tools stay in hand: one stroke is rarely the drawing.
+        if finished && !matches!(self.tool, Tool::Pencil | Tool::Brush) {
             self.tool = Tool::Select;
         }
         Ok(())

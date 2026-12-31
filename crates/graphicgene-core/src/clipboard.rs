@@ -19,7 +19,7 @@ use crate::error::Result;
 use crate::geom::{Affine, Bounds, Shape, Size, empty_bounds, is_empty_bounds, union};
 use crate::image::StoredImage;
 use crate::layers;
-use crate::node::{LineCap, LineJoin, Node, NodeId, NodeKind};
+use crate::node::{Node, NodeId, NodeKind};
 
 /// Marks clipboard text as graphicgene nodes.
 const MARK: &str = "graphicgene/nodes";
@@ -291,24 +291,7 @@ fn painted(doc: &Document, id: NodeId, world: Affine) -> Result<Bounds> {
                 empty_bounds()
             };
             if let Some(stroke) = vector.stroke {
-                let style = kurbo::Stroke::new(stroke.width)
-                    .with_caps(match stroke.cap {
-                        LineCap::Butt => kurbo::Cap::Butt,
-                        LineCap::Round => kurbo::Cap::Round,
-                        LineCap::Square => kurbo::Cap::Square,
-                    })
-                    .with_join(match stroke.join {
-                        LineJoin::Miter => kurbo::Join::Miter,
-                        LineJoin::Round => kurbo::Join::Round,
-                        LineJoin::Bevel => kurbo::Join::Bevel,
-                    })
-                    .with_miter_limit(4.0);
-                let outline = kurbo::stroke(
-                    vector.path.elements().iter().copied(),
-                    &style,
-                    &kurbo::StrokeOpts::default(),
-                    0.1,
-                );
+                let outline = crate::stroke::outline(&vector.path, &stroke, 0.1);
                 area = union(area, world.transform_rect_bbox(outline.bounding_box()));
             }
             area
