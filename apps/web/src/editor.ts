@@ -85,6 +85,9 @@ export type Properties = {
    * their text, for themselves; left out for anything else.
    */
   ownPaint?: boolean | Mixed;
+  /** The space between each of several layers and the next, across and down; left out with fewer than two. */
+  gapX?: number | Mixed;
+  gapY?: number | Mixed;
   ownText?: boolean | Mixed;
   /** The selection frame's top-left corner, in the frame's own orientation. */
   x: number;
@@ -149,6 +152,9 @@ export type Brush = {
 export type PropertyChange =
   | { x: number }
   | { y: number }
+  /** Puts several layers this far apart, the first staying. */
+  | { gapX: number }
+  | { gapY: number }
   | { width: number }
   | { height: number }
   | { rotation: number }

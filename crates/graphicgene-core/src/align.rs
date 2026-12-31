@@ -80,28 +80,76 @@ pub fn distribute_command(
     if boxes.len() < 3 {
         return Ok(None);
     }
-    // (start, length) along the axis.
-    let span = |b: &Bounds| match axis {
-        Distribute::Horizontal => (b.x0, b.width()),
-        Distribute::Vertical => (b.y0, b.height()),
-    };
-    boxes.sort_by(|a, b| span(&a.1).0.total_cmp(&span(&b.1).0));
-    let (first, _) = span(&boxes[0].1);
+    sort_along(&mut boxes, axis);
+    let (first, _) = span(&boxes[0].1, axis);
     let end = boxes
         .iter()
         .map(|(_, b)| {
-            let (start, length) = span(b);
+            let (start, length) = span(b, axis);
             start + length
         })
         .fold(f64::NEG_INFINITY, f64::max);
-    let lengths: f64 = boxes.iter().map(|(_, b)| span(b).1).sum();
+    let lengths: f64 = boxes.iter().map(|(_, b)| span(b, axis).1).sum();
     let gap = (end - first - lengths) / (boxes.len() - 1) as f64;
+    batch(doc, spaced(&boxes, axis, gap))
+}
 
-    let mut next = first;
-    let moves: Vec<(NodeId, Vec2)> = boxes
+/// The gaps between each of two or more nodes and the next, across and
+/// down, negative where they overlap. Empty for fewer.
+pub(crate) fn gaps(doc: &Document, ids: &[NodeId]) -> Result<[Vec<f64>; 2]> {
+    let mut boxes = boxes(doc, ids)?;
+    Ok([Distribute::Horizontal, Distribute::Vertical].map(|axis| {
+        sort_along(&mut boxes, axis);
+        boxes
+            .windows(2)
+            .map(|pair| {
+                let (start, length) = span(&pair[0].1, axis);
+                span(&pair[1].1, axis).0 - start - length
+            })
+            .collect()
+    }))
+}
+
+/// How far each of two or more nodes moves for every gap along `axis` to be
+/// `gap`, the first staying. Empty for fewer.
+pub(crate) fn gap_moves(
+    doc: &Document,
+    ids: &[NodeId],
+    axis: Distribute,
+    gap: f64,
+) -> Result<Vec<(NodeId, Vec2)>> {
+    let mut boxes = boxes(doc, ids)?;
+    if boxes.len() < 2 {
+        return Ok(Vec::new());
+    }
+    sort_along(&mut boxes, axis);
+    let mut moves = spaced(&boxes, axis, gap);
+    moves.retain(|(_, offset)| offset.hypot() > SETTLED);
+    Ok(moves)
+}
+
+/// A box's start and length along `axis`.
+fn span(b: &Bounds, axis: Distribute) -> (f64, f64) {
+    match axis {
+        Distribute::Horizontal => (b.x0, b.width()),
+        Distribute::Vertical => (b.y0, b.height()),
+    }
+}
+
+fn sort_along(boxes: &mut [(NodeId, Bounds)], axis: Distribute) {
+    boxes.sort_by(|a, b| span(&a.1, axis).0.total_cmp(&span(&b.1, axis).0));
+}
+
+/// The moves that put `boxes`, in order, `gap` apart from the first on.
+fn spaced(boxes: &[(NodeId, Bounds)], axis: Distribute, gap: f64) -> Vec<(NodeId, Vec2)> {
+    let Some((_, first)) = boxes.first() else {
+        return Vec::new();
+    };
+    let mut next = span(first, axis).0;
+    boxes
         .iter()
         .map(|(id, b)| {
-            let (start, length) = span(b);
+            let (start, length) = span(b, axis);
             let shift = next - start;
             next += length + gap;
             let offset = match axis {
@@ -110,8 +158,7 @@ pub fn distribute_command(
             };
             (*id, offset)
         })
-        .collect();
-    batch(doc, moves)
+        .collect()
 }
 
 /// The topmost selected nodes with their bounds on the page.

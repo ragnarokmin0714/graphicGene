@@ -13,6 +13,7 @@
 //! Rotation reads counter-clockwise, as in Figma and Illustrator; the
 //! document's y axis points down, so that is the negated maths angle.
 
+use crate::align::{self, Distribute};
 use crate::color::LinearRgba;
 use crate::command::{Command, Journal};
 use crate::doc::Document;
@@ -112,6 +113,29 @@ pub struct Properties {
     pub own_paint: Option<Shared<bool>>,
     /// Likewise their text, of the texts among them.
     pub own_text: Option<Shared<bool>>,
+    /// The space between each of several layers and the next, across and
+    /// down; `None` with fewer than two.
+    pub gap_x: Option<Shared<f64>>,
+    pub gap_y: Option<Shared<f64>>,
+}
+
+/// With more layers than this selected, their gaps are not looked at but
+/// called mixed: the panel reads them on every frame of a drag.
+const MOST_GAPS: usize = 100;
+
+/// The gaps between `ids`, across and down, each as one if all are as wide.
+fn shared_gaps(doc: &Document, ids: &[NodeId]) -> Result<[Option<Shared<f64>>; 2]> {
+    if ids.len() > MOST_GAPS {
+        return Ok([Some(Shared::Mixed), Some(Shared::Mixed)]);
+    }
+    Ok(align::gaps(doc, ids)?.map(|gaps| {
+        let &first = gaps.first()?;
+        Some(if gaps.iter().all(|gap| (gap - first).abs() < 1e-6) {
+            Shared::Same(first)
+        } else {
+            Shared::Mixed
+        })
+    }))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -144,6 +168,9 @@ pub const MAX_BLUR: f64 = 250.0;
 pub enum Property {
     X(f64),
     Y(f64),
+    /// The space between each of several layers and the next, across or
+    /// down; the first stays where it is.
+    Gap(Distribute, f64),
     Width(f64),
     Height(f64),
     /// Degrees, counter-clockwise.
@@ -308,6 +335,7 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
         align: Shared::of(texts.iter().map(|t| t.style.align)).expect("some text"),
         width: Shared::of(texts.iter().map(|t| t.width)).expect("some text"),
     });
+    let [gap_x, gap_y] = shared_gaps(doc, ids)?;
     let own: Option<Vec<_>> = ids
         .iter()
         .map(|&id| {
@@ -350,6 +378,8 @@ pub fn properties(doc: &Document, ids: &[NodeId]) -> Result<Option<Properties>> 
             ),
             _ => None,
         },
+        gap_x,
+        gap_y,
         own_paint: own
             .as_ref()
             .and_then(|own| Shared::of(own.iter().map(|(_, own)| own.paint))),
@@ -605,6 +635,13 @@ fn apply(doc: &mut Document, ids: &[NodeId], property: &Property) -> Result<()> 
             };
             if let Some(delta) = frame_delta(&frame, ids.len(), property) {
                 move_nodes(doc, ids, delta)?;
+            }
+        }
+        Property::Gap(axis, gap) => {
+            if gap.is_finite() {
+                for (id, offset) in align::gap_moves(doc, ids, axis, gap)? {
+                    move_nodes(doc, &[id], Affine::translate(offset))?;
+                }
             }
         }
         Property::Opacity(opacity) => {

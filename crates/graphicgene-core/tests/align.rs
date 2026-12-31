@@ -6,6 +6,7 @@ use graphicgene_core::color::LinearRgba;
 use graphicgene_core::command::Command;
 use graphicgene_core::geom::{Affine, Rect, Shape, Vec2};
 use graphicgene_core::node::{Node, NodeId};
+use graphicgene_core::properties::{Property, Shared};
 use graphicgene_core::session::Session;
 
 fn rect(session: &mut Session, x: f64, y: f64, w: f64, h: f64) -> NodeId {
@@ -196,4 +197,31 @@ fn a_group_and_its_child_move_as_the_group() {
     );
     assert!(close(bounds(&session, b).y1, 60.0));
     assert!(close(bounds(&session, c).y1, 60.0));
+}
+
+#[test]
+fn a_typed_gap_puts_layers_that_far_apart() {
+    let mut session = Session::new();
+    let a = rect(&mut session, 0.0, 0.0, 10.0, 10.0);
+    let b = rect(&mut session, 12.0, 30.0, 20.0, 10.0);
+    let c = rect(&mut session, 100.0, 60.0, 10.0, 10.0);
+    select(&mut session, &[c, a, b]);
+    let gaps = |session: &mut Session| {
+        let p = session.properties().unwrap().unwrap();
+        (p.gap_x.unwrap(), p.gap_y.unwrap())
+    };
+    assert_eq!(gaps(&mut session), (Shared::Mixed, Shared::Same(20.0)));
+    let gap = |gap| Property::Gap(Distribute::Horizontal, gap);
+    assert!(session.set_property(gap(8.0)).unwrap());
+    assert_eq!(gaps(&mut session), (Shared::Same(8.0), Shared::Same(20.0)));
+    let xs = [a, b, c].map(|id| bounds(&session, id).x0);
+    assert_eq!(xs, [0.0, 18.0, 46.0], "the first stays");
+    assert!(!session.set_property(gap(8.0)).unwrap(), "already so");
+    // Overlapping by 5, then back in one step.
+    session.set_property(gap(-5.0)).unwrap();
+    assert!(close(bounds(&session, b).x0, 5.0));
+    session.undo().unwrap();
+    assert!(close(bounds(&session, b).x0, 18.0));
+    select(&mut session, &[a]);
+    assert_eq!(session.properties().unwrap().unwrap().gap_x, None);
 }

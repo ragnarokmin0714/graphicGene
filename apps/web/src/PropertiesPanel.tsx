@@ -5,9 +5,11 @@ import {
   AlignEndHorizontal,
   AlignEndVertical,
   AlignHorizontalDistributeCenter,
+  AlignHorizontalSpaceAround,
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
+  AlignVerticalSpaceAround,
   Blend,
   Bold,
   ChevronDown,
@@ -246,6 +248,22 @@ function Sections({
             onClick={() => onDistribute("vertical")}
           />
         </div>
+        {p.gapX !== undefined && p.gapY !== undefined && (
+          <div className="grid grid-cols-2 gap-1.5">
+            <NumberField
+              name="Horizontal gap"
+              label={<AlignHorizontalSpaceAround />}
+              value={p.gapX}
+              {...field((gapX: number) => ({ gapX }))}
+            />
+            <NumberField
+              name="Vertical gap"
+              label={<AlignVerticalSpaceAround />}
+              value={p.gapY}
+              {...field((gapY: number) => ({ gapY }))}
+            />
+          </div>
+        )}
       </Section>
 
       {p.count > 1 && (

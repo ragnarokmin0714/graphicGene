@@ -2016,6 +2016,10 @@ fn properties_json(p: &Properties) -> Value {
     if let Some(instances) = p.instances {
         out["instances"] = json!(instances);
     }
+    if let (Some(x), Some(y)) = (p.gap_x, p.gap_y) {
+        out["gapX"] = shared(x, |gap| json!(gap));
+        out["gapY"] = shared(y, |gap| json!(gap));
+    }
     if let Some(own) = p.own_paint {
         out["ownPaint"] = shared(own, |on| json!(on));
     }
@@ -2060,6 +2064,8 @@ fn parse_property(change: &str) -> Result<Property, JsError> {
     Ok(match key.as_str() {
         "x" => Property::X(number()?),
         "y" => Property::Y(number()?),
+        "gapX" => Property::Gap(Distribute::Horizontal, number()?),
+        "gapY" => Property::Gap(Distribute::Vertical, number()?),
         "width" => Property::Width(number()?),
         "height" => Property::Height(number()?),
         "rotation" => Property::Rotation(number()?),

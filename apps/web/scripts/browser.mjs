@@ -946,6 +946,16 @@ const GROUPS = {
     e.check((await symbolRows()) === 3, `copies are symbols too (${await symbolRows()})`);
     e.check(like(await e.pixel(130, 330), blue) && like(await e.pixel(330, 130), blue), "drawn where they were put");
     await e.shot("copies");
+    // A gap typed for two of them, then back.
+    await e.click(130, 130);
+    await e.page.keyboard.down("Shift");
+    await e.click(330, 130);
+    await e.page.keyboard.up("Shift");
+    e.check((await e.value("Horizontal gap")) === "140", `the gap between two shows (${await e.value("Horizontal gap")})`);
+    await e.shot("gap");
+    await e.set("Horizontal gap", 40);
+    e.check(like(await e.pixel(230, 130), blue), "a typed gap moves the second");
+    await e.key(`${MOD}+z`);
     // Into one of them, and move its rectangle's right edge: all follow.
     await e.key("a");
     await e.click(130, 330);

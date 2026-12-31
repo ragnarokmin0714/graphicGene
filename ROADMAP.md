@@ -194,6 +194,7 @@ scope is still his to settle.
 |---|---|
 | ~~Artboards that snap~~ | **Done 2027-01-01.** Drawing, moving and resizing one catch on layers, guides and other artboards. |
 | ~~A copy's own text and colours~~ | **Done 2027-01-01.** `NodeCommon::own`: a layer inside an instance keeps its text, or its fill and stroke, for itself — neither sent to the other instances nor taken from them — and takes theirs back when let go. Layers are matched between instances by name and kind (`symbols::matched`), so adding or reordering some does not mix up who keeps what. Format 11. Left out: keeping a size, a picture or whether a layer shows; variants. |
+| ~~Typed gaps~~ | **Done 2027-01-01.** Illustrator's Distribute Spacing: the space between each of the selected layers and the next, across and down, shown and set in the panel; the first stays. |
 | Auto layout | Next in line for Figma's half: a group that lays out its children in a row or a column, in the layout pass. |
 
 ## Later
