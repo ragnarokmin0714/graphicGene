@@ -191,18 +191,21 @@ function Sections({
     <div className="flex-1 overflow-y-auto pb-3">
       {/* One layer aligns to the artboard, several to their combined box. */}
       <Section title={p.count > 1 ? "Align" : "Align to artboard"}>
-        <div className="flex items-center gap-0.5">
+        {/* Eight in a row: the panel is wide enough for them at 24 px. */}
+        <div className="-mx-1 flex items-center [&_svg]:size-3.5!">
           {ALIGN_BUTTONS.map(({ how, label, icon }) => (
-            <IconButton key={how} label={label} icon={icon} onClick={() => onAlign(how)} />
+            <IconButton key={how} size="icon-xs" label={label} icon={icon} onClick={() => onAlign(how)} />
           ))}
           <span className="bg-border mx-1 h-4 w-px" />
           <IconButton
+            size="icon-xs"
             label="Distribute horizontal spacing"
             icon={<AlignHorizontalDistributeCenter />}
             disabled={p.count < 3}
             onClick={() => onDistribute("horizontal")}
           />
           <IconButton
+            size="icon-xs"
             label="Distribute vertical spacing"
             icon={<AlignVerticalDistributeCenter />}
             disabled={p.count < 3}

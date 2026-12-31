@@ -11,11 +11,20 @@ function ContextMenu({
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
 }
 
+// graphicgene: where the last right-click was; see ContextMenuContent.
+let openedAt = { x: 0, y: 0 }
+
 function ContextMenuTrigger({
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Trigger>) {
   return (
-    <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} />
+    <ContextMenuPrimitive.Trigger
+      data-slot="context-menu-trigger"
+      onContextMenuCapture={(event) => {
+        openedAt = { x: event.clientX, y: event.clientY }
+      }}
+      {...props}
+    />
   )
 }
 
@@ -92,6 +101,11 @@ function ContextMenuSubContent({
   )
 }
 
+// graphicgene: the release of the right-click that opened the menu picks
+// nothing. Where the menu opens on the press (macOS, Linux) and has to shift
+// to fit the window, it slides in under the pointer, and Radix takes that
+// release for a choice — of Delete, at worst. Press, move onto an item and
+// release still picks it.
 function ContextMenuContent({
   className,
   ...props
@@ -104,6 +118,10 @@ function ContextMenuContent({
           "z-50 max-h-(--radix-context-menu-content-available-height) min-w-[8rem] origin-(--radix-context-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
           className
         )}
+        onPointerUpCapture={(event) => {
+          const moved = Math.hypot(event.clientX - openedAt.x, event.clientY - openedAt.y)
+          if (event.button === 2 && moved < 4) event.stopPropagation()
+        }}
         {...props}
       />
     </ContextMenuPrimitive.Portal>

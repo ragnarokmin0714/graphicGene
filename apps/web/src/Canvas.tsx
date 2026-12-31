@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { EditorHandle } from "@/editor";
 
 type Props = {
@@ -28,7 +28,9 @@ export function Canvas({ editor, revision }: Props) {
   const core = editor.current;
   const [width, height, dpr] = core ? [core.width, core.height, core.dpr] : [1, 1, 1];
 
-  useEffect(() => {
+  // Before the browser paints: a canvas whose size just changed is blank, and
+  // drawing it after would show a black frame at every step of a resize.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const core = editor.current;
     if (!canvas || !core) return;

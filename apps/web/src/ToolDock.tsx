@@ -58,7 +58,8 @@ export function ToolDock(props: Props) {
     <div
       role="toolbar"
       aria-label="Tools"
-      className="bg-card/85 shadow-float absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border p-1 backdrop-blur-md"
+      // Between the panels whatever the window: it wraps rather than cover them.
+      className="bg-card/85 shadow-float absolute inset-x-2 bottom-4 mx-auto flex w-fit flex-wrap items-center justify-center gap-0.5 rounded-xl border p-1 backdrop-blur-md"
     >
       {TOOLS.map(({ tool, label, icon, key, illustrator }) => (
         <IconButton

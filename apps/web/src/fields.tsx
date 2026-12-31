@@ -214,7 +214,7 @@ export function NumberField({
       <span
         aria-hidden="true"
         className={cn(
-          "text-muted-foreground text-label grid h-full w-6 shrink-0 touch-none place-items-center [&_svg]:size-3",
+          "text-muted-foreground text-label grid h-full min-w-6 shrink-0 touch-none px-1.5 place-items-center [&_svg]:size-3",
           mixed ? "cursor-default" : "group-hover/field:text-foreground cursor-ew-resize",
         )}
         onPointerDown={(event) => {

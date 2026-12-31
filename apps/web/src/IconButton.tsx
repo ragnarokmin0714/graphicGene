@@ -10,7 +10,7 @@ type Props = {
   disabled?: boolean;
   /** Set for toggles such as tools; renders as pressed when true. */
   active?: boolean;
-  size?: "icon-sm" | "tool";
+  size?: "icon-xs" | "icon-sm" | "tool";
   side?: "top" | "bottom";
 };
 
